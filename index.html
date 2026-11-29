@@ -497,6 +497,16 @@
       gap: 6px;
     }
 
+    .lan-hint {
+      margin: 0 0 12px;
+      padding: 8px 11px;
+      border-radius: 10px;
+      background: var(--fill);
+      color: var(--subtext);
+      font-size: 12px;
+      line-height: 1.45;
+    }
+
     #dropZone {
       border: 1.5px dashed var(--sep);
       border-radius: 14px;
@@ -870,6 +880,8 @@
           </div>
         </div>
 
+        <p id="lanHint" class="lan-hint hidden" role="status"></p>
+
         <div id="dropZone" role="button" tabindex="0">
           <svg class="svg-icon" width="26" height="26" aria-hidden="true"><use href="#icon-upload"></use></svg>
           <p class="drop-title">ファイルを選択</p>
@@ -915,8 +927,8 @@ const MQTT_BROKERS = [
 const P2P_LANES = ["stripe-0", "stripe-1", "stripe-2"];
 const P2P_HIGH_WATER = 192 * 1024;
 const P2P_LOW_WATER = 16 * 1024;
-const P2P_REAL_LANE_HIGH_WATER = 64 * 1024;
-const P2P_ASSOC_HIGH_WATER = 144 * 1024;
+const P2P_REAL_LANE_HIGH_WATER = 160 * 1024;
+const P2P_ASSOC_HIGH_WATER = 160 * 1024;
 const SNAPSHOT_MAX_BYTES = 96 * 1024 * 1024;
 const RELAY_CHUNK_SIZE = 32 * 1024;
 const RELAY_MIN_SLOT_GAP_MS = 10;
@@ -941,6 +953,7 @@ let peerReady = false;
 let p2pLanes = new Map();
 
 let nativePc = null;
+let nativePcs = [];
 let nativeMakingOffer = false;
 let nativeIgnoreOffer = false;
 let nativeRtcSessionId = "";
@@ -951,6 +964,11 @@ let localIceFlushTimer = null;
 let nativeOfferRetryTimer = null;
 let nativeOfferRetryCount = 0;
 let peerUnavailableCount = 0;
+let isLocalLanP2P = false;
+let sameLanDetected = false;
+let myWanHash = "";
+let peerWanHash = "";
+let lanProbeSentAttempt = "";
 
 const brokerSlots = [
   { id: 0, brokerIdx: 0, client: null, ready: false, inflight: 0, cwnd: 10, inflightHi: 22, minRtt: 120, ewmaRtt: 120, lastCongestionAt: 0, nextPathPn: 1, nextSendAt: 0, lossStreak: 0, lastRotateAt: 0, coolUntil: 0 },
@@ -1200,7 +1218,7 @@ function updateReadyIndicator() {
   const text = document.getElementById("readyText");
   if (connState === "connected") {
     pill.classList.add("is-ready");
-    text.textContent = isDirectP2P ? "P2P" : "接続中";
+    text.textContent = isDirectP2P ? (isLocalLanP2P ? "LAN P2P" : "P2P") : "接続中";
     return;
   }
   if (connState === "reconnecting") {
@@ -1466,6 +1484,9 @@ function prepareOutgoingPayload(chunkBytes, isP2P = false) {
     sparse[0] = chunkBytes[0];
     new DataView(sparse.buffer).setUint32(1, chunkBytes.length, false);
     return { frameType: 0x04, body: sparse };
+  }
+  if (isP2P && isLocalLanP2P) {
+    return { frameType: 0x02, body: chunkBytes };
   }
   if (chunkBytes.length >= 512) {
     const h = estimateShannonEntropy(chunkBytes);
@@ -2065,15 +2086,88 @@ function clearNativeOfferRetry() {
   nativeOfferRetryCount = 0;
 }
 
-function scheduleNativeOfferRetry(remoteId) {
-  if (nativeOfferRetryTimer || !HAS_NATIVE_RTC || !remoteId || hasOpenP2P() || myId >= remoteId) return;
+function isAnyNativeIceChecking() {
+  return nativePcs.some((p) => p && p.remoteDescription && (p.iceConnectionState === "checking" || p.iceConnectionState === "new"));
+}
+
+function scheduleNativeOfferRetry(remoteId, delayMs = 3000) {
+  if (nativeOfferRetryTimer || !HAS_NATIVE_RTC || !remoteId || hasOpenP2P()) return;
   if (nativeOfferRetryCount >= 4) return;
   nativeOfferRetryTimer = setTimeout(() => {
     nativeOfferRetryTimer = null;
     if (!pairedPeerId || pairedPeerId !== remoteId || hasOpenP2P() || !isRelayReady || !hasAnyMqttReady()) return;
+    if (delayMs <= 3500 && isAnyNativeIceChecking()) {
+      scheduleNativeOfferRetry(remoteId, 7500);
+      return;
+    }
     nativeOfferRetryCount += 1;
-    startNativeWebRtc(remoteId, true);
-  }, 3000);
+    updateTransferStatus();
+    if (nativeOfferRetryCount % 2 === 1) {
+      sendControlMessage({ type: "rtc-reverse-req" }, false).catch(() => {});
+    } else {
+      startNativeWebRtc(remoteId, true, true);
+    }
+  }, delayMs);
+}
+
+function extractSrflxIp(candStr) {
+  if (!candStr) return "";
+  const m = String(candStr).match(/(?:^|\s)candidate:\S+\s+\d+\s+\S+\s+\d+\s+([^\s]+)\s+\d+\s+typ\s+srflx/i);
+  return m ? m[1] : "";
+}
+
+async function maybeSendLanProbe(candStr) {
+  const ip = extractSrflxIp(candStr);
+  if (!ip || !currentAttemptId || lanProbeSentAttempt === currentAttemptId) return;
+  if (!crypto || !crypto.subtle) return;
+  lanProbeSentAttempt = currentAttemptId;
+  try {
+    const digest = await crypto.subtle.digest("SHA-256", textEncoder.encode(`${currentAttemptId}:${ip.toLowerCase()}`));
+    myWanHash = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+    if (peerWanHash && peerWanHash === myWanHash) {
+      sameLanDetected = true;
+      if (isDirectP2P) isLocalLanP2P = true;
+      updateTransferStatus();
+      updateReadyIndicator();
+    }
+    sendControlMessage({ type: "lan-probe", wanHash: myWanHash }, false).catch(() => {});
+  } catch {}
+}
+
+async function probeLanCandidateStats(pc) {
+  if (sameLanDetected && !isLocalLanP2P) {
+    isLocalLanP2P = true;
+    updateTransferStatus();
+    updateReadyIndicator();
+  }
+  if (!pc || typeof pc.getStats !== "function") return;
+  try {
+    const stats = await pc.getStats();
+    let activePair = null;
+    const byId = new Map();
+    stats.forEach((r) => {
+      byId.set(r.id, r);
+      if (r.type === "candidate-pair" && r.state === "succeeded" && (r.nominated || r.selected)) {
+        activePair = r;
+      }
+    });
+    if (!activePair) {
+      stats.forEach((r) => {
+        if (!activePair && r.type === "candidate-pair" && r.state === "succeeded") activePair = r;
+      });
+    }
+    if (!activePair) return;
+    const localCand = byId.get(activePair.localCandidateId);
+    const remoteCand = byId.get(activePair.remoteCandidateId);
+    const isHost = localCand?.candidateType === "host" || remoteCand?.candidateType === "host";
+    const isSub18ms = typeof activePair.currentRoundTripTime === "number" && activePair.currentRoundTripTime > 0 && activePair.currentRoundTripTime < 0.018;
+    if (isHost || isSub18ms) {
+      sameLanDetected = true;
+      isLocalLanP2P = true;
+      updateTransferStatus();
+      updateReadyIndicator();
+    }
+  } catch {}
 }
 
 function flushLocalIceBatch(sessionId) {
@@ -2107,11 +2201,13 @@ function cleanupNativePc() {
       p2pLanes.delete(label);
     }
   }
-  if (nativePc) {
-    try { nativePc.onicecandidate = null; nativePc.oniceconnectionstatechange = null; nativePc.ondatachannel = null; nativePc.close(); } catch {}
-    nativePc = null;
+  for (const pc of nativePcs) {
+    try { pc.onicecandidate = null; pc.oniceconnectionstatechange = null; pc.ondatachannel = null; pc.close(); } catch {}
   }
+  nativePcs = [];
+  nativePc = null;
   isDirectP2P = hasOpenP2P();
+  if (!isDirectP2P) isLocalLanP2P = false;
 }
 
 function attachNativeDataChannel(dc, pc, remoteId, isInitiator) {
@@ -2149,8 +2245,10 @@ function attachNativeDataChannel(dc, pc, remoteId, isInitiator) {
     dc.binaryType = "arraybuffer";
     dc.bufferedAmountLowThreshold = P2P_LOW_WATER;
     isDirectP2P = true;
+    if (sameLanDetected) isLocalLanP2P = true;
     clearSilentP2PRetry();
     clearNativeOfferRetry();
+    probeLanCandidateStats(pc);
     enterConnectedState(remoteId, "p2p", isInitiator);
   };
 
@@ -2181,92 +2279,115 @@ function attachNativeDataChannel(dc, pc, remoteId, isInitiator) {
   if (dc.readyState === "open") onDcOpen();
 }
 
-function ensureNativePc(remoteId, sessionId, isInitiator) {
-  if (!HAS_NATIVE_RTC) return null;
-  if (nativePc && nativeRtcSessionId === sessionId) return nativePc;
+function ensureNativePcs(remoteId, sessionId, isInitiator, count = P2P_LANES.length) {
+  if (!HAS_NATIVE_RTC) return [];
+  if (nativePcs.length === count && nativeRtcSessionId === sessionId) return nativePcs;
   cleanupNativePc();
   nativeRtcSessionId = sessionId;
+  const total = Math.max(1, Math.min(P2P_LANES.length, count));
+  pendingRemoteCandidates = Array.from({ length: total }, () => []);
   const early = earlyIceBySession.get(sessionId);
   if (early) {
-    pendingRemoteCandidates.push(...early);
+    for (const item of early) {
+      const idx = item && typeof item.laneIdx === "number" ? Math.max(0, Math.min(total - 1, item.laneIdx)) : 0;
+      const cand = item && Object.prototype.hasOwnProperty.call(item, "candidate") ? item.candidate : item;
+      if (cand) pendingRemoteCandidates[idx].push(cand);
+    }
     earlyIceBySession.delete(sessionId);
   }
-  const pc = new RTCPeerConnection({
-    iceServers: [
-      { urls: "stun:stun.l.google.com:19302" },
-      { urls: "stun:stun.cloudflare.com:3478" }
-    ]
-  });
-  nativePc = pc;
 
-  pc.onicecandidate = (ev) => {
-    if (nativePc !== pc || !isRelayReady || !hasAnyMqttReady()) return;
-    if (ev.candidate) {
-      const cand = ev.candidate.toJSON ? ev.candidate.toJSON() : ev.candidate;
-      localIceBatch.push(cand);
-      if (localIceBatch.length >= 6) {
+  for (let i = 0; i < total; i++) {
+    const laneIdx = i;
+    const pc = new RTCPeerConnection({
+      iceServers: [
+        { urls: "stun:stun.l.google.com:19302" },
+        { urls: "stun:stun.cloudflare.com:3478" }
+      ]
+    });
+    nativePcs.push(pc);
+
+    pc.onicecandidate = (ev) => {
+      if (nativePcs[laneIdx] !== pc || !isRelayReady || !hasAnyMqttReady()) return;
+      if (ev.candidate) {
+        maybeSendLanProbe(ev.candidate.candidate);
+        const cand = ev.candidate.toJSON ? ev.candidate.toJSON() : ev.candidate;
+        localIceBatch.push({ laneIdx, candidate: cand });
+        if (localIceBatch.length >= 8) {
+          flushLocalIceBatch(sessionId);
+        } else if (!localIceFlushTimer) {
+          localIceFlushTimer = setTimeout(() => flushLocalIceBatch(sessionId), 100);
+        }
+      } else {
         flushLocalIceBatch(sessionId);
-      } else if (!localIceFlushTimer) {
-        localIceFlushTimer = setTimeout(() => flushLocalIceBatch(sessionId), 120);
       }
-    } else {
-      flushLocalIceBatch(sessionId);
-    }
-  };
+    };
 
-  pc.ondatachannel = (ev) => {
-    if (nativePc !== pc || !ev.channel) return;
-    attachNativeDataChannel(ev.channel, pc, remoteId, false);
-  };
+    pc.ondatachannel = (ev) => {
+      if (nativePcs[laneIdx] !== pc || !ev.channel) return;
+      attachNativeDataChannel(ev.channel, pc, remoteId, false);
+    };
 
-  pc.oniceconnectionstatechange = () => {
-    if (nativePc !== pc) return;
-    const st = pc.iceConnectionState;
-    if (st === "failed" || st === "closed") {
-      cleanupNativePc();
-      if (pairedPeerId && !hasOpenP2P()) {
-        if (isRelayReady && hasAnyMqttReady()) {
-          updateTransferStatus();
-          scheduleSilentP2PRetry();
-        } else {
-          startAutoReconnect(false);
+    pc.oniceconnectionstatechange = () => {
+      if (nativePcs[laneIdx] !== pc) return;
+      const allDead = nativePcs.length > 0 && nativePcs.every((p) => p.iceConnectionState === "failed" || p.iceConnectionState === "closed");
+      if (allDead && !hasOpenP2P()) {
+        cleanupNativePc();
+        if (pairedPeerId) {
+          if (isRelayReady && hasAnyMqttReady()) {
+            updateTransferStatus();
+            scheduleSilentP2PRetry();
+          } else {
+            startAutoReconnect(false);
+          }
         }
       }
-    }
-  };
+    };
 
-  if (isInitiator) {
-    for (const label of P2P_LANES) {
+    if (isInitiator) {
       try {
-        const dc = pc.createDataChannel(label, { ordered: true });
+        const dc = pc.createDataChannel(P2P_LANES[laneIdx], { ordered: true });
         attachNativeDataChannel(dc, pc, remoteId, true);
       } catch {}
     }
   }
-  return pc;
+  nativePc = nativePcs[0] || null;
+  return nativePcs;
 }
 
-async function startNativeWebRtc(remoteId, force = false) {
+async function drainPendingCandidatesForLane(pc, queue) {
+  if (!pc || !queue) return;
+  while (queue.length > 0) {
+    const c = queue.shift();
+    try { await pc.addIceCandidate(c); } catch {}
+  }
+}
+
+async function startNativeWebRtc(remoteId, force = false, allowReverse = false) {
   if (!HAS_NATIVE_RTC || !remoteId || !isRelayReady || !hasAnyMqttReady()) return;
   if (!force && hasOpenP2P()) return;
+  if (!allowReverse && !force && myId >= remoteId) return;
   if (nativeMakingOffer) return;
-  if (!force && nativePc && (nativePc.connectionState === "connecting" || nativePc.iceConnectionState === "checking")) return;
+  if (!force && nativePcs.some((p) => p && (p.connectionState === "connecting" || p.iceConnectionState === "checking"))) return;
 
   const sid = `${Date.now().toString(36)}_${Math.random().toString(16).slice(2, 8)}`;
-  const pc = ensureNativePc(remoteId, sid, true);
-  if (!pc) return;
+  const pcs = ensureNativePcs(remoteId, sid, true, P2P_LANES.length);
+  if (pcs.length === 0) return;
   try {
     nativeMakingOffer = true;
-    const offer = await pc.createOffer();
-    if (nativePc !== pc) return;
-    await pc.setLocalDescription(offer);
-    const sdp = pc.localDescription?.toJSON ? pc.localDescription.toJSON() : { type: pc.localDescription.type, sdp: pc.localDescription.sdp };
+    const descriptions = await Promise.all(pcs.map(async (pc) => {
+      const offer = await pc.createOffer();
+      if (!nativePcs.includes(pc)) return null;
+      await pc.setLocalDescription(offer);
+      return pc.localDescription?.toJSON ? pc.localDescription.toJSON() : { type: pc.localDescription.type, sdp: pc.localDescription.sdp };
+    }));
+    if (nativeRtcSessionId !== sid || descriptions.some((d) => !d)) return;
     await sendControlMessage({
       type: "rtc-sdp",
       sessionId: sid,
-      description: sdp
+      description: descriptions[0],
+      descriptions
     }, false);
-    scheduleNativeOfferRetry(remoteId);
+    scheduleNativeOfferRetry(remoteId, 3000);
   } catch {} finally {
     nativeMakingOffer = false;
   }
@@ -2275,67 +2396,63 @@ async function startNativeWebRtc(remoteId, force = false) {
 async function handleNativeRtcControl(msg) {
   if (!HAS_NATIVE_RTC || !pairedPeerId || !msg.sessionId) return;
   const remoteId = pairedPeerId;
-  if (msg.type === "rtc-sdp" && msg.description) {
-    const desc = msg.description;
-    if (nativePc && nativeRtcSessionId === msg.sessionId && nativePc.remoteDescription && nativePc.remoteDescription.type === desc.type) {
+  if (msg.type === "rtc-sdp" && (msg.description || Array.isArray(msg.descriptions))) {
+    const descs = Array.isArray(msg.descriptions) && msg.descriptions.length > 0 ? msg.descriptions : [msg.description];
+    const first = descs[0];
+    if (!first) return;
+    if (nativePcs[0] && nativeRtcSessionId === msg.sessionId && nativePcs[0].remoteDescription && nativePcs[0].remoteDescription.type === first.type) {
       return;
     }
     const polite = myId > remoteId;
-    if (desc.type === "offer") {
-      const collision = nativePc && (nativeMakingOffer || nativePc.signalingState !== "stable");
+    if (first.type === "offer") {
+      const collision = nativePcs.length > 0 && (nativeMakingOffer || nativePcs.some((p) => p.signalingState !== "stable"));
       nativeIgnoreOffer = !polite && collision && nativeRtcSessionId !== msg.sessionId;
       if (nativeIgnoreOffer) return;
-      const pc = ensureNativePc(remoteId, msg.sessionId, false);
-      if (!pc) return;
+      const pcs = ensureNativePcs(remoteId, msg.sessionId, false, descs.length);
+      if (pcs.length === 0) return;
       try {
-        await pc.setRemoteDescription(desc);
-        const queuedEarly = earlyIceBySession.get(msg.sessionId);
-        if (queuedEarly) {
-          pendingRemoteCandidates.push(...queuedEarly);
-          earlyIceBySession.delete(msg.sessionId);
-        }
-        while (pendingRemoteCandidates.length > 0) {
-          const c = pendingRemoteCandidates.shift();
-          try { await pc.addIceCandidate(c); } catch {}
-        }
-        const answer = await pc.createAnswer();
-        if (nativePc !== pc) return;
-        await pc.setLocalDescription(answer);
-        const sdp = pc.localDescription?.toJSON ? pc.localDescription.toJSON() : { type: pc.localDescription.type, sdp: pc.localDescription.sdp };
+        const answers = await Promise.all(pcs.map(async (pc, idx) => {
+          await pc.setRemoteDescription(descs[idx]);
+          await drainPendingCandidatesForLane(pc, pendingRemoteCandidates[idx]);
+          const answer = await pc.createAnswer();
+          if (nativePcs[idx] !== pc) return null;
+          await pc.setLocalDescription(answer);
+          return pc.localDescription?.toJSON ? pc.localDescription.toJSON() : { type: pc.localDescription.type, sdp: pc.localDescription.sdp };
+        }));
+        if (nativeRtcSessionId !== msg.sessionId || answers.some((a) => !a)) return;
         await sendControlMessage({
           type: "rtc-sdp",
           sessionId: msg.sessionId,
-          description: sdp
+          description: answers[0],
+          descriptions: answers
         }, false);
       } catch {}
-    } else if (desc.type === "answer" && nativePc && nativeRtcSessionId === msg.sessionId) {
+    } else if (first.type === "answer" && nativePcs.length === descs.length && nativeRtcSessionId === msg.sessionId) {
       try {
-        await nativePc.setRemoteDescription(desc);
-        const queuedEarly = earlyIceBySession.get(msg.sessionId);
-        if (queuedEarly) {
-          pendingRemoteCandidates.push(...queuedEarly);
-          earlyIceBySession.delete(msg.sessionId);
-        }
-        while (pendingRemoteCandidates.length > 0) {
-          const c = pendingRemoteCandidates.shift();
-          try { await nativePc.addIceCandidate(c); } catch {}
-        }
+        await Promise.all(nativePcs.map(async (pc, idx) => {
+          await pc.setRemoteDescription(descs[idx]);
+          await drainPendingCandidatesForLane(pc, pendingRemoteCandidates[idx]);
+        }));
       } catch {}
     }
     return;
   }
   if (msg.type === "rtc-ice" || msg.type === "rtc-ice-batch") {
-    const cands = msg.type === "rtc-ice-batch"
+    const items = msg.type === "rtc-ice-batch"
       ? (Array.isArray(msg.candidates) ? msg.candidates : [])
-      : (msg.candidate ? [msg.candidate] : []);
-    if (cands.length === 0) return;
-    if (nativePc && nativeRtcSessionId === msg.sessionId) {
-      for (const cand of cands) {
+      : (msg.candidate ? [{ laneIdx: 0, candidate: msg.candidate }] : []);
+    if (items.length === 0) return;
+    if (nativePcs.length > 0 && nativeRtcSessionId === msg.sessionId) {
+      for (const item of items) {
+        const idx = item && typeof item.laneIdx === "number" ? Math.max(0, Math.min(nativePcs.length - 1, item.laneIdx)) : 0;
+        const cand = item && Object.prototype.hasOwnProperty.call(item, "candidate") ? item.candidate : item;
+        const pc = nativePcs[idx];
+        if (!pc || !cand) continue;
         try {
-          if (nativePc.remoteDescription) {
-            await nativePc.addIceCandidate(cand);
+          if (pc.remoteDescription) {
+            await pc.addIceCandidate(cand);
           } else {
-            pendingRemoteCandidates.push(cand);
+            pendingRemoteCandidates[idx].push(cand);
           }
         } catch {}
       }
@@ -2348,7 +2465,7 @@ async function handleNativeRtcControl(msg) {
         bucket = [];
         earlyIceBySession.set(msg.sessionId, bucket);
       }
-      bucket.push(...cands);
+      bucket.push(...items);
     }
   }
 }
@@ -2415,6 +2532,7 @@ function attachWebRtcConn(conn) {
     configureDc();
     isDirectP2P = true;
     clearSilentP2PRetry();
+    if (conn.peerConnection) probeLanCandidateStats(conn.peerConnection);
     enterConnectedState(remoteId, "p2p", Boolean(conn._isLocalInitiator));
   };
 
@@ -2697,6 +2815,7 @@ function updateTransferStatus() {
   const chipText = document.getElementById("modeChipText");
   const reconnectBtn = document.getElementById("reconnectBtn");
   const dropZone = document.getElementById("dropZone");
+  const lanHint = document.getElementById("lanHint");
 
   chip.className = "mode-chip";
   chipIconSvg.classList.remove("is-spinning");
@@ -2704,15 +2823,24 @@ function updateTransferStatus() {
   if (connState === "connected" && isDirectP2P) {
     chip.classList.add("is-p2p");
     chipIconUse.setAttribute("href", "#icon-bolt");
-    chipText.textContent = "P2P";
+    chipText.textContent = isLocalLanP2P ? "LAN P2P" : "P2P";
     reconnectBtn.classList.add("hidden");
     dropZone.classList.remove("is-disabled");
+    if (lanHint) lanHint.classList.add("hidden");
   } else if (connState === "connected" && isRelayReady) {
     chip.classList.add("is-relay");
     chipIconUse.setAttribute("href", "#icon-shield");
-    chipText.textContent = "暗号化";
+    chipText.textContent = "リレー (暗号化)";
     reconnectBtn.classList.add("hidden");
     dropZone.classList.remove("is-disabled");
+    if (lanHint) {
+      if (sameLanDetected && nativeOfferRetryCount >= 1) {
+        lanHint.textContent = "同一Wi-Fiを検出しましたが直結がブロックされています（WindowsのWi-Fiを「プライベート ネットワーク」にすると高速LAN P2Pになります）";
+        lanHint.classList.remove("hidden");
+      } else {
+        lanHint.classList.add("hidden");
+      }
+    }
   } else if (connState === "reconnecting") {
     chip.classList.add("is-reconnecting");
     chipIconUse.setAttribute("href", "#icon-refresh");
@@ -2720,12 +2848,14 @@ function updateTransferStatus() {
     chipText.textContent = `再接続中 ${reconnectAttempt}/${MAX_RECONNECT_ATTEMPTS}`;
     reconnectBtn.classList.remove("hidden");
     dropZone.classList.add("is-disabled");
+    if (lanHint) lanHint.classList.add("hidden");
   } else {
     chip.classList.add("is-disconnected");
     chipIconUse.setAttribute("href", "#icon-close");
     chipText.textContent = "切断";
     reconnectBtn.classList.remove("hidden");
     dropZone.classList.add("is-disabled");
+    if (lanHint) lanHint.classList.add("hidden");
   }
 }
 
@@ -2741,7 +2871,14 @@ function resetToConnectPanel(statusMsg = "") {
   myPendingAttemptIds.clear();
   reconnectAttempt = 0;
   isDirectP2P = false;
+  isLocalLanP2P = false;
+  sameLanDetected = false;
+  myWanHash = "";
+  peerWanHash = "";
+  lanProbeSentAttempt = "";
   isRelayReady = false;
+  const lanHint = document.getElementById("lanHint");
+  if (lanHint) lanHint.classList.add("hidden");
   sharedAesKey = null;
   broadcastAesKeyToWorkers(null);
 
@@ -3014,10 +3151,10 @@ function buildP2PChunkFrame(frameType, seq, bodyBytes, sentMs32, attemptGen, txS
   return frame;
 }
 
-function getTotalP2PBufferedAmount() {
+function getPcBufferedAmount(pc) {
   let total = 0;
   for (const conn of p2pLanes.values()) {
-    if (conn && conn.open && conn.peerConnection && conn.dataChannel && typeof conn.dataChannel.bufferedAmount === "number") {
+    if (conn && conn.open && conn.peerConnection === pc && conn.dataChannel && typeof conn.dataChannel.bufferedAmount === "number") {
       total += conn.dataChannel.bufferedAmount;
     }
   }
@@ -3031,7 +3168,7 @@ function canSendP2PDataOnLane(lane) {
   if (dc.readyState && dc.readyState !== "open") return false;
   const buf = typeof dc.bufferedAmount === "number" ? dc.bufferedAmount : 0;
   if (lane.peerConnection) {
-    return buf < P2P_REAL_LANE_HIGH_WATER && getTotalP2PBufferedAmount() < P2P_ASSOC_HIGH_WATER;
+    return buf < P2P_REAL_LANE_HIGH_WATER && getPcBufferedAmount(lane.peerConnection) < P2P_ASSOC_HIGH_WATER;
   }
   return buf < P2P_HIGH_WATER;
 }
@@ -3078,8 +3215,6 @@ async function sendControlMessage(obj, preferP2P = true) {
         } else {
           await publishOnBestBroker(relayOutTopic, pkt, { qos: 0 });
         }
-      } else if (t === "rtc-ice" || t === "rtc-ice-batch") {
-        await publishOnAllReadyBrokers(relayOutTopic, pkt, { qos: 0 });
       } else if (
         t === "file-start" ||
         t === "file-end" ||
@@ -3087,6 +3222,10 @@ async function sendControlMessage(obj, preferP2P = true) {
         t === "resume-query" ||
         t === "rtc-sdp" ||
         t === "rtc-ready" ||
+        t === "rtc-ice" ||
+        t === "rtc-ice-batch" ||
+        t === "lan-probe" ||
+        t === "rtc-reverse-req" ||
         (obj && obj.redundancy)
       ) {
         await publishOnAllReadyBrokers(relayOutTopic, pkt, { qos: 1 });
@@ -4207,6 +4346,22 @@ function finalizeIncomingTransfer(state) {
 }
 
 async function handleControlJson(msg, transport) {
+  if (msg.type === "lan-probe" && msg.wanHash) {
+    peerWanHash = msg.wanHash;
+    if (myWanHash && peerWanHash === myWanHash) {
+      sameLanDetected = true;
+      if (isDirectP2P) isLocalLanP2P = true;
+      updateTransferStatus();
+      updateReadyIndicator();
+    }
+    return;
+  }
+  if (msg.type === "rtc-reverse-req") {
+    if (HAS_NATIVE_RTC && pairedPeerId && !hasOpenP2P()) {
+      startNativeWebRtc(pairedPeerId, true, true);
+    }
+    return;
+  }
   if (msg.type === "rtc-ready") {
     if (HAS_NATIVE_RTC && pairedPeerId && !hasOpenP2P() && myId < pairedPeerId) {
       if (!nativePc || !nativePc.remoteDescription) {
