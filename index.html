@@ -914,7 +914,10 @@ const MQTT_BROKERS = [
 
 const P2P_LANES = ["stripe-0", "stripe-1", "stripe-2"];
 const P2P_HIGH_WATER = 192 * 1024;
-const P2P_LOW_WATER = 48 * 1024;
+const P2P_LOW_WATER = 16 * 1024;
+const P2P_REAL_LANE_HIGH_WATER = 64 * 1024;
+const P2P_ASSOC_HIGH_WATER = 144 * 1024;
+const SNAPSHOT_MAX_BYTES = 96 * 1024 * 1024;
 const RELAY_CHUNK_SIZE = 32 * 1024;
 const RELAY_MIN_SLOT_GAP_MS = 10;
 const SLAB_SIZE = 1024 * 1024;
@@ -993,15 +996,39 @@ let legacyRecvId = null;
 let p2pRecvChain = Promise.resolve();
 let relayCtrlChain = Promise.resolve();
 let sendQueue = Promise.resolve();
+let activeSendBatches = 0;
 
 const activeObjectUrls = new Set();
 let canShareFilesCache = null;
+let screenWakeLock = null;
+
+async function syncWakeLock() {
+  const busy = outgoingTransfers.size > 0 || incomingTransfers.size > 0;
+  if (busy) {
+    if (!screenWakeLock && typeof navigator !== "undefined" && navigator.wakeLock && typeof navigator.wakeLock.request === "function") {
+      try {
+        screenWakeLock = await navigator.wakeLock.request("screen");
+        if (screenWakeLock && typeof screenWakeLock.addEventListener === "function") {
+          screenWakeLock.addEventListener("release", () => { screenWakeLock = null; });
+        }
+      } catch {}
+    }
+  } else if (screenWakeLock) {
+    const wl = screenWakeLock;
+    screenWakeLock = null;
+    try { await wl.release(); } catch {}
+  }
+}
 
 window.addEventListener("pagehide", () => {
   for (const u of activeObjectUrls) {
     try { URL.revokeObjectURL(u); } catch {}
   }
   activeObjectUrls.clear();
+  if (screenWakeLock) {
+    try { screenWakeLock.release(); } catch {}
+    screenWakeLock = null;
+  }
 });
 let lastCopyMessage = "";
 let sendRafScheduled = false;
@@ -1030,25 +1057,27 @@ window.addEventListener("DOMContentLoaded", () => {
   }
 });
 
-document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState !== "visible") return;
+function recoverOnForegroundOrOnline() {
   peerUnavailableCount = 0;
   wakeTransports();
   if (pairedPeerId && !hasLiveTransport()) {
     startAutoReconnect(true);
   } else if (pairedPeerId && !hasOpenP2P() && isRelayReady && hasAnyMqttReady() && HAS_NATIVE_RTC) {
-    startNativeWebRtc(pairedPeerId, true);
+    if (!nativePc) {
+      if (myId < pairedPeerId) startNativeWebRtc(pairedPeerId, false);
+      else sendControlMessage({ type: "rtc-ready" }, false).catch(() => {});
+    }
   }
+  syncWakeLock();
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "visible") return;
+  recoverOnForegroundOrOnline();
 });
 
 window.addEventListener("online", () => {
-  peerUnavailableCount = 0;
-  wakeTransports();
-  if (pairedPeerId && !hasLiveTransport()) {
-    startAutoReconnect(true);
-  } else if (pairedPeerId && !hasOpenP2P() && isRelayReady && hasAnyMqttReady() && HAS_NATIVE_RTC) {
-    startNativeWebRtc(pairedPeerId, true);
-  }
+  recoverOnForegroundOrOnline();
 });
 
 function nowMs() {
@@ -1094,7 +1123,9 @@ function isP2PLaneHealthy(conn) {
   const dcState = conn.dataChannel?.readyState;
   if (dcState && dcState !== "open") return false;
   const ice = conn.peerConnection?.iceConnectionState;
-  if (ice === "disconnected" || ice === "failed" || ice === "closed") return false;
+  if (ice === "failed" || ice === "closed") return false;
+  const pcState = conn.peerConnection?.connectionState;
+  if (pcState === "failed" || pcState === "closed") return false;
   return true;
 }
 
@@ -1695,6 +1726,7 @@ function mqttPublishSlot(slot, topic, payload, opts = { qos: 1 }) {
       ? setTimeout(() => {
           if (settled) return;
           settled = true;
+          if (getReadyBrokers().length > 1) rotateDegradedBrokerSlot(slot);
           reject(new Error("MQTT PUBACK timeout"));
         }, 2500)
       : null;
@@ -1852,10 +1884,27 @@ async function publishOnBestBroker(topic, payload, opts = { qos: 1 }) {
 async function publishOnAllReadyBrokers(topic, payload, opts = { qos: 1 }) {
   const ready = getReadyBrokers();
   if (ready.length === 0) throw new Error("No MQTT broker ready");
-  const results = await Promise.allSettled(ready.map((s) => mqttPublishSlot(s, topic, payload, opts)));
-  if (!results.some((r) => r.status === "fulfilled")) {
-    throw new Error("All MQTT publishes failed");
-  }
+  return new Promise((resolve, reject) => {
+    let done = false;
+    let remaining = ready.length;
+    for (const s of ready) {
+      mqttPublishSlot(s, topic, payload, opts).then(
+        () => {
+          if (!done) {
+            done = true;
+            resolve();
+          }
+        },
+        () => {
+          remaining -= 1;
+          if (!done && remaining === 0) {
+            done = true;
+            reject(new Error("All MQTT publishes failed"));
+          }
+        }
+      );
+    }
+  });
 }
 
 async function sendMqttOffer(kind, targetId, attemptId) {
@@ -2189,7 +2238,7 @@ function ensureNativePc(remoteId, sessionId, isInitiator) {
   if (isInitiator) {
     for (const label of P2P_LANES) {
       try {
-        const dc = pc.createDataChannel(label, { ordered: false });
+        const dc = pc.createDataChannel(label, { ordered: true });
         attachNativeDataChannel(dc, pc, remoteId, true);
       } catch {}
     }
@@ -2394,8 +2443,15 @@ function attachWebRtcConn(conn) {
     });
     conn.peerConnection.addEventListener("iceconnectionstatechange", () => {
       const state = conn.peerConnection.iceConnectionState;
-      if ((state === "disconnected" || state === "failed") && p2pLanes.get(laneKey) === conn) {
+      if ((state === "failed" || state === "closed") && p2pLanes.get(laneKey) === conn) {
         handleWebRtcDrop(laneKey, conn);
+      } else if (state === "disconnected" && p2pLanes.get(laneKey) === conn) {
+        setTimeout(() => {
+          const cur = conn.peerConnection?.iceConnectionState;
+          if ((cur === "disconnected" || cur === "failed" || cur === "closed") && p2pLanes.get(laneKey) === conn) {
+            handleWebRtcDrop(laneKey, conn);
+          }
+        }, 4000);
       }
     });
   }
@@ -2764,24 +2820,128 @@ function scheduleRecvUi(name, bytesDone, totalBytes, startedAt) {
   });
 }
 
-// === 1 MB Async Slab Read-Ahead with Synchronous Cache Hit ===
+function readSliceWithFileReader(sliceBlob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(reader.error || new Error("ファイルの読み込みに失敗しました"));
+    reader.onabort = () => reject(new Error("ファイルの読み込みが中断されました"));
+    reader.readAsArrayBuffer(sliceBlob);
+  });
+}
+
+async function readBlobSliceWithRetry(blobLike, start, end) {
+  const backoff = [30, 90, 220];
+  let lastErr = null;
+  for (let attempt = 0; attempt <= backoff.length; attempt++) {
+    try {
+      const part = blobLike.slice(start, end);
+      if (part && typeof part.arrayBuffer === "function") {
+        return await part.arrayBuffer();
+      }
+      if (typeof FileReader === "function") {
+        return await readSliceWithFileReader(part);
+      }
+      throw new Error("ファイルの読み込みに対応していません");
+    } catch (err) {
+      lastErr = err;
+      if (attempt < backoff.length && typeof FileReader === "function") {
+        try {
+          return await readSliceWithFileReader(blobLike.slice(start, end));
+        } catch (err2) {
+          lastErr = err2;
+        }
+      }
+      if (attempt < backoff.length) {
+        await sleep(backoff[attempt]);
+      }
+    }
+  }
+  throw lastErr || new Error("ファイルの読み込みに失敗しました");
+}
+
+function normalizeMediaMime(rawType, fileName) {
+  const raw = (rawType || "").split(";")[0].trim().toLowerCase();
+  const aliasMap = {
+    "audio/x-m4a": "audio/mp4",
+    "audio/m4a": "audio/mp4",
+    "audio/x-wav": "audio/wav",
+    "audio/mp3": "audio/mpeg"
+  };
+  if (raw) return aliasMap[raw] || raw;
+  const extMatch = (fileName || "").toLowerCase().match(/\.([a-z0-9]+)$/);
+  const extMap = {
+    m4a: "audio/mp4",
+    wav: "audio/wav",
+    mp3: "audio/mpeg",
+    aac: "audio/aac",
+    flac: "audio/flac",
+    ogg: "audio/ogg",
+    opus: "audio/opus"
+  };
+  return (extMatch && extMap[extMatch[1]]) || "application/octet-stream";
+}
+
+async function prepareSafeOutgoingFile(file) {
+  const mime = normalizeMediaMime(file.type, file.name);
+  if (file.size === 0 && /\.(m4a|wav|mp3|aac|flac|ogg|opus|aiff|mov|mp4|heic|jpg|jpeg|png|pdf|zip)$/i.test(file.name || "")) {
+    throw new Error("ファイルが0バイトです（「ファイル」アプリで端末にダウンロードしてから選択してください）");
+  }
+  if (file.size > 0 && file.size <= SNAPSHOT_MAX_BYTES) {
+    const snapStep = 2 * 1024 * 1024;
+    const parts = [];
+    for (let off = 0; off < file.size; off += snapStep) {
+      const end = Math.min(file.size, off + snapStep);
+      const ab = await readBlobSliceWithRetry(file, off, end);
+      parts.push(ab);
+    }
+    const memBlob = new Blob(parts, { type: mime });
+    if (memBlob.size !== file.size) {
+      throw new Error("ファイルの読み込みが不完全でした。再度選択してください");
+    }
+    return {
+      name: file.name,
+      size: memBlob.size,
+      type: mime,
+      _sourceBlob: memBlob,
+      slice: (s, e) => memBlob.slice(s, e)
+    };
+  }
+  return {
+    name: file.name,
+    size: file.size,
+    type: mime,
+    _sourceBlob: file,
+    slice: (s, e) => file.slice(s, e)
+  };
+}
+
+// === 1 MB Async Slab Read-Ahead with Sequentialized Retry Cache ===
 function createSlabReader(file, chunkSize) {
   const slabChunks = Math.max(1, Math.floor(SLAB_SIZE / chunkSize));
   const slabBytes = slabChunks * chunkSize;
   const promiseCache = new Map();
   const resolvedCache = new Map();
   let nextPrefetchIdx = -1;
+  let readChain = Promise.resolve();
 
   function loadSlab(slabIdx) {
     if (promiseCache.has(slabIdx)) return promiseCache.get(slabIdx);
     const start = slabIdx * slabBytes;
     if (start >= file.size) return null;
     const end = Math.min(file.size, start + slabBytes);
-    const p = file.slice(start, end).arrayBuffer().then((ab) => {
-      const u8 = new Uint8Array(ab);
-      resolvedCache.set(slabIdx, u8);
-      return u8;
-    });
+    const p = readChain
+      .then(() => readBlobSliceWithRetry(file, start, end))
+      .then((ab) => {
+        const u8 = new Uint8Array(ab);
+        resolvedCache.set(slabIdx, u8);
+        return u8;
+      })
+      .catch((err) => {
+        promiseCache.delete(slabIdx);
+        throw err;
+      });
+    readChain = p.catch(() => {});
     promiseCache.set(slabIdx, p);
     return p;
   }
@@ -2854,13 +3014,35 @@ function buildP2PChunkFrame(frameType, seq, bodyBytes, sentMs32, attemptGen, txS
   return frame;
 }
 
+function getTotalP2PBufferedAmount() {
+  let total = 0;
+  for (const conn of p2pLanes.values()) {
+    if (conn && conn.open && conn.peerConnection && conn.dataChannel && typeof conn.dataChannel.bufferedAmount === "number") {
+      total += conn.dataChannel.bufferedAmount;
+    }
+  }
+  return total;
+}
+
+function canSendP2PDataOnLane(lane) {
+  if (!isP2PLaneHealthy(lane)) return false;
+  const dc = lane.dataChannel;
+  if (!dc) return true;
+  if (dc.readyState && dc.readyState !== "open") return false;
+  const buf = typeof dc.bufferedAmount === "number" ? dc.bufferedAmount : 0;
+  if (lane.peerConnection) {
+    return buf < P2P_REAL_LANE_HIGH_WATER && getTotalP2PBufferedAmount() < P2P_ASSOC_HIGH_WATER;
+  }
+  return buf < P2P_HIGH_WATER;
+}
+
 function trySendOnP2PLane(lane, frame, isControl = false) {
   if (!isP2PLaneHealthy(lane)) return false;
+  if (!isControl && !canSendP2PDataOnLane(lane)) return false;
   const dc = lane.dataChannel;
   if (dc && typeof dc.send === "function") {
     if (dc.readyState !== "open") return false;
-    const limit = isControl ? 1024 * 1024 : P2P_HIGH_WATER;
-    if (typeof dc.bufferedAmount === "number" && dc.bufferedAmount >= limit) return false;
+    if (isControl && typeof dc.bufferedAmount === "number" && dc.bufferedAmount >= 1024 * 1024) return false;
     try {
       dc.send(frame);
       return true;
@@ -2898,7 +3080,15 @@ async function sendControlMessage(obj, preferP2P = true) {
         }
       } else if (t === "rtc-ice" || t === "rtc-ice-batch") {
         await publishOnAllReadyBrokers(relayOutTopic, pkt, { qos: 0 });
-      } else if (t === "resume-query" || t === "rtc-sdp" || t === "rtc-ready" || (obj && obj.redundancy)) {
+      } else if (
+        t === "file-start" ||
+        t === "file-end" ||
+        t === "file-abort" ||
+        t === "resume-query" ||
+        t === "rtc-sdp" ||
+        t === "rtc-ready" ||
+        (obj && obj.redundancy)
+      ) {
         await publishOnAllReadyBrokers(relayOutTopic, pkt, { qos: 1 });
       } else {
         await publishOnBestBroker(relayOutTopic, pkt, { qos: 1 });
@@ -2936,15 +3126,17 @@ function waitForAnyP2PLaneLow() {
     };
     const timer = setTimeout(finish, 40);
     for (const conn of lanes) {
-      const dc = conn.dataChannel;
-      if (!dc) continue;
-      if (dc.bufferedAmount < P2P_HIGH_WATER) {
+      if (canSendP2PDataOnLane(conn)) {
         finish();
         return;
       }
-      if (typeof dc.addEventListener === "function") {
-        dc.addEventListener("bufferedamountlow", finish);
-        cleanups.push(() => dc.removeEventListener && dc.removeEventListener("bufferedamountlow", finish));
+      const dc = conn.dataChannel;
+      if (dc && typeof dc.addEventListener === "function") {
+        const onLow = () => {
+          if (canSendP2PDataOnLane(conn)) finish();
+        };
+        dc.addEventListener("bufferedamountlow", onLow);
+        cleanups.push(() => dc.removeEventListener && dc.removeEventListener("bufferedamountlow", onLow));
       }
     }
   });
@@ -2953,14 +3145,33 @@ function waitForAnyP2PLaneLow() {
 function sendFiles(files, onAfterDone) {
   if (!pairedPeerId) return;
   const fileArray = Array.from(files);
+  activeSendBatches += 1;
+  const preparedPromise = (async () => {
+    const out = [];
+    for (const f of fileArray) {
+      out.push(await prepareSafeOutgoingFile(f));
+    }
+    return out;
+  })();
+  preparedPromise.catch(() => {});
+
   sendQueue = sendQueue
-    .then(() => processSendQueue(fileArray))
+    .then(async () => {
+      const prepared = await preparedPromise;
+      await processSendQueue(prepared);
+    })
     .catch((err) => {
       console.error(err);
-      document.getElementById("sendProgressBox").style.display = "none";
+      const progressBox = document.getElementById("sendProgressBox");
+      progressBox.style.display = "block";
+      document.getElementById("sendFileName").textContent = "送信エラー";
+      document.getElementById("sendProgress").value = 0;
+      document.getElementById("sendPercent").textContent = (err && err.message) ? err.message : "ファイルを読み込めませんでした";
+      setTimeout(() => { progressBox.style.display = "none"; }, 4500);
     })
     .finally(() => {
-      if (typeof onAfterDone === "function") onAfterDone();
+      activeSendBatches = Math.max(0, activeSendBatches - 1);
+      if (activeSendBatches === 0 && typeof onAfterDone === "function") onAfterDone();
     });
 }
 
@@ -2996,24 +3207,17 @@ async function processSendQueue(files) {
     const startedAt = nowMs();
     scheduleSendUi(file.name, 0, file.size, startedAt);
     await sendFileUnified(file, startedAt, curReader);
-    addFileToList(file.name, file.size, file.type, file, "送信");
+    addFileToList(file.name, file.size, file.type, file._sourceBlob || file, "送信");
   }
 
   setTimeout(() => { progressBox.style.display = "none"; }, 1400);
 }
 
 function getNegotiatedP2PChunkSize() {
-  let minMaxMsg = 65536;
-  let hasRealSctp = false;
   for (const conn of getOpenP2PLanes()) {
-    if (conn.peerConnection) {
-      hasRealSctp = true;
-      const m = conn.peerConnection.sctp?.maxMessageSize;
-      minMaxMsg = Math.min(minMaxMsg, (typeof m === "number" && m > 0) ? m : 16384);
-    }
+    if (conn.peerConnection) return 16 * 1024;
   }
-  if (!hasRealSctp) return 48 * 1024;
-  return minMaxMsg >= 65536 ? 48 * 1024 : 16 * 1024;
+  return 48 * 1024;
 }
 
 function getMqttBufferedAmount(slot) {
@@ -3246,6 +3450,7 @@ async function sendFileUnified(file, startedAt, preReader = null) {
     return sid;
   };
   outgoingTransfers.set(transferId, txState);
+  syncWakeLock();
 
   try {
     await ensureConnected(10000);
@@ -3262,15 +3467,12 @@ async function sendFileUnified(file, startedAt, preReader = null) {
       deflateCapable: HAS_COMPRESSION_STREAMS,
       lz4Capable: true
     };
+    let sentFileStartOnP2P = startedOnP2P;
     const fileStartPromise = sendControlMessage(fileStartMsg, startedOnP2P);
     if (startedOnP2P && isRelayReady && hasAnyMqttReady()) {
       sendControlMessage(fileStartMsg, false).catch(() => {});
     }
-    if (startedOnP2P || totalChunks === 0) {
-      await Promise.race([fileStartPromise, sleep(1200)]);
-    } else {
-      await sleep(2);
-    }
+    await Promise.race([fileStartPromise, sleep(startedOnP2P ? 1200 : 250)]);
 
     if (totalChunks > 0) {
       const reader = preReader && preReader.chunkSize === chunkSize ? preReader : createSlabReader(file, chunkSize);
@@ -3340,6 +3542,10 @@ async function sendFileUnified(file, startedAt, preReader = null) {
 
         // Seamless mid-file P2P cutover OR primary P2P 3-lane streaming
         if (hasOpenP2P()) {
+          if (!sentFileStartOnP2P) {
+            sentFileStartOnP2P = true;
+            await Promise.race([sendControlMessage(fileStartMsg, true), sleep(200)]);
+          }
           const p2pScanEnd = Math.min(totalChunks - 1, Math.max(p2pCursor - 1, txState.grantSeq), txState.cumSeq + 256);
           const windowStalled = p2pCursor >= totalChunks || p2pCursor > txState.grantSeq;
           for (let s = txState.cumSeq + 1; s <= p2pScanEnd; s++) {
@@ -3354,13 +3560,13 @@ async function sendFileUnified(file, startedAt, preReader = null) {
           while (retransmitSet.size > 0 || p2pCursor <= txState.grantSeq) {
             let lane = pickLowestBufferedP2PLane();
             let waitTries = 0;
-            while ((!lane || (lane.dataChannel && lane.dataChannel.bufferedAmount >= P2P_HIGH_WATER)) && waitTries < 3) {
+            while (!canSendP2PDataOnLane(lane) && waitTries < 3) {
               if (!hasOpenP2P()) break;
               waitTries += 1;
               await waitForAnyP2PLaneLow();
               lane = pickLowestBufferedP2PLane();
             }
-            if (!lane || !isP2PLaneHealthy(lane) || (lane.dataChannel && lane.dataChannel.bufferedAmount >= P2P_HIGH_WATER)) break;
+            if (!canSendP2PDataOnLane(lane)) break;
 
             let seqToSend;
             let fromRetransmit = false;
@@ -3631,11 +3837,15 @@ async function sendFileUnified(file, startedAt, preReader = null) {
       sleep(totalChunks === 0 ? 2500 : 800)
     ]);
     scheduleSendUi(file.name, file.size, file.size, startedAt);
+  } catch (err) {
+    sendControlMessage({ type: "file-abort", transferId }, hasOpenP2P()).catch(() => {});
+    throw err;
   } finally {
     for (let i = 0; i < brokerSlots.length; i++) {
       brokerSlots[i].inflight = Math.max(0, brokerSlots[i].inflight - localSlotInflight[i]);
     }
     outgoingTransfers.delete(transferId);
+    syncWakeLock();
   }
 }
 
@@ -3993,6 +4203,7 @@ function finalizeIncomingTransfer(state) {
 
   scheduleRecvUi(state.meta.name, state.meta.size, state.meta.size, state.startedAt);
   setTimeout(() => { document.getElementById("recvProgressBox").style.display = "none"; }, 1400);
+  syncWakeLock();
 }
 
 async function handleControlJson(msg, transport) {
@@ -4059,8 +4270,26 @@ async function handleControlJson(msg, transport) {
 
     document.getElementById("recvProgressBox").style.display = "block";
     scheduleRecvUi(msg.name, 0, msg.size, state.startedAt);
+    syncWakeLock();
     drainEarlyP2PChunks();
     drainEarlyRelayChunks();
+    return;
+  }
+
+  if (msg.type === "file-abort") {
+    const state = incomingTransfers.get(msg.transferId);
+    if (state) {
+      state.finalized = true;
+      incomingTransfers.delete(msg.transferId);
+      if (typeof state.meta.txSlot === "number" && txSlotMap.get(state.meta.txSlot) === msg.transferId) {
+        txSlotMap.delete(state.meta.txSlot);
+      }
+      if (legacyRecvId === msg.transferId) legacyRecvId = null;
+      if (incomingTransfers.size === 0) {
+        document.getElementById("recvProgressBox").style.display = "none";
+      }
+      syncWakeLock();
+    }
     return;
   }
 
@@ -4393,7 +4622,11 @@ function setupUIEvents() {
   const dropZone = document.getElementById("dropZone");
   const fileInput = document.getElementById("fileInput");
 
-  dropZone.addEventListener("click", () => fileInput.click());
+  fileInput.addEventListener("click", (e) => e.stopPropagation());
+  dropZone.addEventListener("click", (e) => {
+    if (e.target === fileInput) return;
+    fileInput.click();
+  });
   dropZone.addEventListener("keydown", (e) => {
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
@@ -4403,9 +4636,6 @@ function setupUIEvents() {
 
   fileInput.addEventListener("change", (e) => {
     if (e.target.files.length > 0) {
-      if (pairedPeerId && !hasOpenP2P() && isRelayReady && hasAnyMqttReady() && HAS_NATIVE_RTC) {
-        startNativeWebRtc(pairedPeerId, true);
-      }
       sendFiles(e.target.files, () => {
         fileInput.value = "";
       });
@@ -4421,9 +4651,6 @@ function setupUIEvents() {
     e.preventDefault();
     dropZone.classList.remove("dragover");
     if (e.dataTransfer.files.length > 0) {
-      if (pairedPeerId && !hasOpenP2P() && isRelayReady && hasAnyMqttReady() && HAS_NATIVE_RTC) {
-        startNativeWebRtc(pairedPeerId, true);
-      }
       sendFiles(e.dataTransfer.files);
     }
   });
