@@ -920,20 +920,21 @@ const PEER_PREFIX = "lanp2p-share-";
 const HEADER_LEN = 16;
 const MQTT_BROKERS = [
   "wss://broker.emqx.io:8084/mqtt",
+  "wss://broker-cn.emqx.io:8084/mqtt",
   "wss://broker.hivemq.com:8884/mqtt",
   "wss://test.mosquitto.org:8081"
 ];
 
 const P2P_LANES = ["stripe-0", "stripe-1", "stripe-2"];
-const P2P_HIGH_WATER = 192 * 1024;
-const P2P_LOW_WATER = 16 * 1024;
-const P2P_REAL_LANE_HIGH_WATER = 160 * 1024;
-const P2P_ASSOC_HIGH_WATER = 160 * 1024;
+const P2P_HIGH_WATER = 512 * 1024;
+const P2P_LOW_WATER = 64 * 1024;
+const P2P_REAL_LANE_HIGH_WATER = 512 * 1024;
+const P2P_ASSOC_HIGH_WATER = 512 * 1024;
 const SNAPSHOT_MAX_BYTES = 12 * 1024 * 1024;
-const RELAY_CHUNK_SIZE = 32 * 1024;
-const RELAY_MIN_SLOT_GAP_MS = 10;
+const RELAY_CHUNK_SIZE = 64 * 1024;
+const RELAY_MIN_SLOT_GAP_MS = 2;
 const SLAB_SIZE = 2 * 1024 * 1024;
-const SACK_INTERVAL = 8;
+const SACK_INTERVAL = 6;
 const SACK_INTERVAL_P2P = 16;
 const COMPACT_CHUNK_BATCH = 128;
 const FEC_GROUP_SIZE = 16;
@@ -943,6 +944,14 @@ const MAX_RECONNECT_ATTEMPTS = 5;
 const RECONNECT_DELAYS = [250, 1500, 3500, 7000, 11000];
 
 const HAS_COMPRESSION_STREAMS = typeof CompressionStream === "function" && typeof DecompressionStream === "function";
+const HAS_DEFLATE_ZLIB = (() => {
+  if (!HAS_COMPRESSION_STREAMS) return false;
+  try { new CompressionStream("deflate"); new DecompressionStream("deflate"); return true; } catch { return false; }
+})();
+const HAS_DEFLATE_RAW = (() => {
+  if (!HAS_COMPRESSION_STREAMS) return false;
+  try { new CompressionStream("deflate-raw"); new DecompressionStream("deflate-raw"); return true; } catch { return false; }
+})();
 const HAS_NATIVE_RTC = typeof RTCPeerConnection === "function";
 const ENTROPY_HIST = new Uint16Array(256);
 const LZ4_HASH_TABLE = new Int32Array(4096);
@@ -970,10 +979,24 @@ let myWanHash = "";
 let peerWanHash = "";
 let lanProbeSentAttempt = "";
 
+function makeBrokerSlot(id, brokerIdx) {
+  return {
+    id, brokerIdx, client: null, ready: false, protoVer: 5,
+    inflight: 0, cwnd: 14, inflightLong: 32, inflightShort: Infinity,
+    probeUpRounds: 0, lastProbeAt: 0, ackedInRound: 0, lostInRound: 0,
+    minRtt: 120, ewmaRtt: 120, rttVar: 30, lastCongestionAt: 0,
+    nextPathPn: 1, nextSendAt: 0, lossStreak: 0, lastRotateAt: 0, coolUntil: 0, lastRxAt: 0
+  };
+}
 const brokerSlots = [
-  { id: 0, brokerIdx: 0, client: null, ready: false, inflight: 0, cwnd: 10, inflightHi: 22, minRtt: 120, ewmaRtt: 120, lastCongestionAt: 0, nextPathPn: 1, nextSendAt: 0, lossStreak: 0, lastRotateAt: 0, coolUntil: 0 },
-  { id: 1, brokerIdx: 1, client: null, ready: false, inflight: 0, cwnd: 10, inflightHi: 22, minRtt: 120, ewmaRtt: 120, lastCongestionAt: 0, nextPathPn: 1, nextSendAt: 0, lossStreak: 0, lastRotateAt: 0, coolUntil: 0 },
-  { id: 2, brokerIdx: 2, client: null, ready: false, inflight: 0, cwnd: 10, inflightHi: 22, minRtt: 120, ewmaRtt: 120, lastCongestionAt: 0, nextPathPn: 1, nextSendAt: 0, lossStreak: 0, lastRotateAt: 0, coolUntil: 0 }
+  makeBrokerSlot(0, 0),
+  makeBrokerSlot(1, 0),
+  makeBrokerSlot(2, 0),
+  makeBrokerSlot(3, 1),
+  makeBrokerSlot(4, 1),
+  makeBrokerSlot(5, 1),
+  makeBrokerSlot(6, 2),
+  makeBrokerSlot(7, 3)
 ];
 let nextFailoverBrokerIdx = 0;
 let currentInboxTopic = "";
@@ -1089,8 +1112,25 @@ function recoverOnForegroundOrOnline() {
   syncWakeLock();
 }
 
+let hiddenAtMs = 0;
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState !== "visible") return;
+  if (document.visibilityState !== "visible") {
+    hiddenAtMs = nowMs();
+    return;
+  }
+  if (hiddenAtMs > 0) {
+    const pausedMs = Math.max(0, nowMs() - hiddenAtMs);
+    hiddenAtMs = 0;
+    if (pausedMs > 100) {
+      for (const tx of outgoingTransfers.values()) {
+        tx.lastProgressAt += pausedMs;
+        tx.lastP2PAckAt += pausedMs;
+        for (let i = 0; i < tx.sentAt.length; i++) {
+          if (tx.sentAt[i] > 0) tx.sentAt[i] += pausedMs;
+        }
+      }
+    }
+  }
   recoverOnForegroundOrOnline();
 });
 
@@ -1460,8 +1500,8 @@ function lz4DecompressBlock(body) {
   return dst;
 }
 
-async function runStreamTransform(bytes, ctor) {
-  const cs = new ctor("deflate-raw");
+async function runStreamTransform(bytes, ctor, fmt = "deflate-raw") {
+  const cs = new ctor(fmt);
   const writer = cs.writable.getWriter();
   writer.write(bytes);
   writer.close();
@@ -1481,6 +1521,273 @@ async function runStreamTransform(bytes, ctor) {
     off += parts[i].byteLength;
   }
   return out;
+}
+
+
+// === Extension-Agnostic 16-bit Delta + 2-Byte Shuffle Prefilter (Blosc/OpenZL-inspired) ===
+function estimateDelta16HighEntropy(bytes) {
+  const n = bytes.length;
+  if (n < 512) return 8.0;
+  ENTROPY_HIST.fill(0);
+  const samplePairs = Math.min(1024, (n >>> 1) - 1);
+  const stride = Math.max(1, Math.floor(((n >>> 1) - 1) / samplePairs));
+  let prev = (bytes[0] | (bytes[1] << 8));
+  let count = 0;
+  for (let p = 1; p < (n >>> 1) && count < samplePairs; p += stride) {
+    const idx = p << 1;
+    const cur = (bytes[idx] | (bytes[idx + 1] << 8));
+    const diff = (cur - prev) & 0xffff;
+    // ZigZag map signed 16-bit delta so small negative deltas map to small unsigned values (0x00 high byte!)
+    const s16 = diff >= 32768 ? diff - 65536 : diff;
+    const zz = (s16 << 1) ^ (s16 >> 15);
+    ENTROPY_HIST[(zz >>> 8) & 0xff] += 1;
+    prev = cur;
+    count += 1;
+  }
+  if (count === 0) return 8.0;
+  let h = 0;
+  const inv = 1 / count;
+  for (let i = 0; i < 256; i++) {
+    const c = ENTROPY_HIST[i];
+    if (c > 0) {
+      const pr = c * inv;
+      h -= pr * Math.log2(pr);
+    }
+  }
+  return h;
+}
+
+function delta16ShuffleForward(src) {
+  const n = src.length;
+  const pairs = n >>> 1;
+  const out = new Uint8Array(n);
+  let prev = 0;
+  for (let i = 0; i < pairs; i++) {
+    const idx = i << 1;
+    const cur = src[idx] | (src[idx + 1] << 8);
+    const diff = (cur - prev) & 0xffff;
+    const s16 = diff >= 32768 ? diff - 65536 : diff;
+    const zz = ((s16 << 1) ^ (s16 >> 15)) & 0xffff;
+    out[i] = (zz >>> 8) & 0xff;          // MSB stream (mostly 0x00 for smooth signals)
+    out[pairs + i] = zz & 0xff;          // LSB stream
+    prev = cur;
+  }
+  if (n & 1) out[n - 1] = src[n - 1];
+  return out;
+}
+
+function delta16ShuffleInverse(src) {
+  const n = src.length;
+  const pairs = n >>> 1;
+  const out = new Uint8Array(n);
+  let prev = 0;
+  for (let i = 0; i < pairs; i++) {
+    const zz = (src[i] << 8) | src[pairs + i];
+    const s16 = (zz >>> 1) ^ -(zz & 1);
+    const cur = (prev + s16) & 0xffff;
+    const idx = i << 1;
+    out[idx] = cur & 0xff;
+    out[idx + 1] = (cur >>> 8) & 0xff;
+    prev = cur;
+  }
+  if (n & 1) out[n - 1] = src[n - 1];
+  return out;
+}
+
+
+function estimateDelta2HighEntropy(bytes) {
+  const n = bytes.length;
+  if (n < 512) return 8.0;
+  ENTROPY_HIST.fill(0);
+  const samplePairs = Math.min(1024, (n >>> 1) - 2);
+  const stride = Math.max(1, Math.floor(((n >>> 1) - 2) / samplePairs));
+  let count = 0;
+  for (let p = 2; p < (n >>> 1) && count < samplePairs; p += stride) {
+    const i0 = (p - 2) << 1;
+    const i1 = (p - 1) << 1;
+    const i2 = p << 1;
+    const s0 = bytes[i0] | (bytes[i0 + 1] << 8);
+    const s1 = bytes[i1] | (bytes[i1 + 1] << 8);
+    const s2 = bytes[i2] | (bytes[i2 + 1] << 8);
+    const pred = (2 * s1 - s0) & 0xffff;
+    const diff = (s2 - pred) & 0xffff;
+    const s16 = diff >= 32768 ? diff - 65536 : diff;
+    const zz = (s16 << 1) ^ (s16 >> 15);
+    ENTROPY_HIST[(zz >>> 8) & 0xff] += 1;
+    count += 1;
+  }
+  if (count === 0) return 8.0;
+  let h = 0;
+  const inv = 1 / count;
+  for (let i = 0; i < 256; i++) {
+    const c = ENTROPY_HIST[i];
+    if (c > 0) { const pr = c * inv; h -= pr * Math.log2(pr); }
+  }
+  return h;
+}
+
+function delta2ShuffleForward(src) {
+  const n = src.length;
+  const pairs = n >>> 1;
+  const out = new Uint8Array(n);
+  let p1 = 0, p2 = 0;
+  for (let i = 0; i < pairs; i++) {
+    const idx = i << 1;
+    const cur = src[idx] | (src[idx + 1] << 8);
+    const pred = (2 * p1 - p2) & 0xffff;
+    const diff = (cur - pred) & 0xffff;
+    const s16 = diff >= 32768 ? diff - 65536 : diff;
+    const zz = ((s16 << 1) ^ (s16 >> 15)) & 0xffff;
+    out[i] = (zz >>> 8) & 0xff;
+    out[pairs + i] = zz & 0xff;
+    p2 = p1;
+    p1 = cur;
+  }
+  if (n & 1) out[n - 1] = src[n - 1];
+  return out;
+}
+
+function delta2ShuffleInverse(src) {
+  const n = src.length;
+  const pairs = n >>> 1;
+  const out = new Uint8Array(n);
+  let p1 = 0, p2 = 0;
+  for (let i = 0; i < pairs; i++) {
+    const zz = (src[i] << 8) | src[pairs + i];
+    const s16 = (zz >>> 1) ^ -(zz & 1);
+    const pred = (2 * p1 - p2) & 0xffff;
+    const cur = (pred + s16) & 0xffff;
+    const idx = i << 1;
+    out[idx] = cur & 0xff;
+    out[idx + 1] = (cur >>> 8) & 0xff;
+    p2 = p1;
+    p1 = cur;
+  }
+  if (n & 1) out[n - 1] = src[n - 1];
+  return out;
+}
+
+
+function estimateShuffle4Entropy(bytes) {
+  const n = bytes.length;
+  if (n < 1024) return 8.0;
+  ENTROPY_HIST.fill(0);
+  const quads = n >>> 2;
+  const samples = Math.min(512, quads);
+  const stride = Math.max(1, Math.floor(quads / samples));
+  let count = 0;
+  for (let q = 0; q < quads && count < samples; q += stride) {
+    // Check MSB byte (byte 3 in LE Float32/Int32)
+    ENTROPY_HIST[bytes[(q << 2) + 3]] += 1;
+    count += 1;
+  }
+  if (count === 0) return 8.0;
+  let h = 0;
+  const inv = 1 / count;
+  for (let i = 0; i < 256; i++) {
+    const c = ENTROPY_HIST[i];
+    if (c > 0) { const pr = c * inv; h -= pr * Math.log2(pr); }
+  }
+  return h;
+}
+
+function shuffle4Forward(src) {
+  const n = src.length;
+  const q = n >>> 2;
+  const out = new Uint8Array(n);
+  const o1 = q, o2 = q * 2, o3 = q * 3;
+  for (let i = 0; i < q; i++) {
+    const idx = i << 2;
+    out[i] = src[idx];
+    out[o1 + i] = src[idx + 1];
+    out[o2 + i] = src[idx + 2];
+    out[o3 + i] = src[idx + 3];
+  }
+  for (let r = q << 2; r < n; r++) out[r] = src[r];
+  return out;
+}
+
+function shuffle4Inverse(src) {
+  const n = src.length;
+  const q = n >>> 2;
+  const out = new Uint8Array(n);
+  const o1 = q, o2 = q * 2, o3 = q * 3;
+  for (let i = 0; i < q; i++) {
+    const idx = i << 2;
+    out[idx] = src[i];
+    out[idx + 1] = src[o1 + i];
+    out[idx + 2] = src[o2 + i];
+    out[idx + 3] = src[o3 + i];
+  }
+  for (let r = q << 2; r < n; r++) out[r] = src[r];
+  return out;
+}
+
+async function prepareOutgoingPayloadAsync(chunkBytes, isP2P = false, skipProbe = false) {
+  if (isConstantChunk(chunkBytes)) {
+    const sparse = new Uint8Array(5);
+    sparse[0] = chunkBytes[0];
+    new DataView(sparse.buffer).setUint32(1, chunkBytes.length, false);
+    return { frameType: 0x04, body: sparse };
+  }
+  if (isP2P && isLocalLanP2P) {
+    return { frameType: 0x02, body: chunkBytes };
+  }
+  if (!skipProbe && chunkBytes.length >= 512) {
+    const h0 = estimateShannonEntropy(chunkBytes);
+    // On bandwidth-constrained relay links, native CompressionStream('deflate-raw') achieves ~1.8x better ratio than LZ4
+    if (!isP2P && (HAS_DEFLATE_ZLIB || HAS_DEFLATE_RAW)) {
+      const useZlib = HAS_DEFLATE_ZLIB;
+      const fmt = useZlib ? "deflate" : "deflate-raw";
+      const ftDef = useZlib ? 0x08 : 0x03;
+      const ftDeltaDef = useZlib ? 0x09 : 0x07;
+      if (h0 < 7.35) {
+        try {
+          const def = await runStreamTransform(chunkBytes, CompressionStream, fmt);
+          if (def.length < Math.floor(chunkBytes.length * 0.92)) {
+            return { frameType: ftDef, body: def };
+          }
+        } catch {}
+      }
+      // Extension-agnostic 16-bit correlated data check (auto-selects FLAC Order-2 vs Order-1 predictor)
+      if (chunkBytes.length >= 1024) {
+        const hD1 = estimateDelta16HighEntropy(chunkBytes);
+        const hD2 = hD1 < 6.5 ? estimateDelta2HighEntropy(chunkBytes) : 8.0;
+        if (hD2 < hD1 - 0.15 && hD2 < 5.5 && useZlib) {
+          try {
+            const shuffled = delta2ShuffleForward(chunkBytes);
+            const def = await runStreamTransform(shuffled, CompressionStream, fmt);
+            if (def.length < Math.floor(chunkBytes.length * 0.90)) {
+              return { frameType: 0x0a, body: def };
+            }
+          } catch {}
+        } else if (hD1 < 5.5) {
+          try {
+            const shuffled = delta16ShuffleForward(chunkBytes);
+            const def = await runStreamTransform(shuffled, CompressionStream, fmt);
+            if (def.length < Math.floor(chunkBytes.length * 0.90)) {
+              return { frameType: ftDeltaDef, body: def };
+            }
+          } catch {}
+        } else if (useZlib && estimateShuffle4Entropy(chunkBytes) < 4.5) {
+          try {
+            const shuffled = shuffle4Forward(chunkBytes);
+            const def = await runStreamTransform(shuffled, CompressionStream, fmt);
+            if (def.length < Math.floor(chunkBytes.length * 0.90)) {
+              return { frameType: 0x0b, body: def };
+            }
+          } catch {}
+        }
+      }
+    } else {
+      const maxH = isP2P ? 6.40 : 7.30;
+      if (h0 < maxH) {
+        const lz4 = lz4CompressBlock(chunkBytes);
+        if (lz4) return { frameType: 0x05, body: lz4 };
+      }
+    }
+  }
+  return { frameType: 0x02, body: chunkBytes };
 }
 
 function prepareOutgoingPayload(chunkBytes, isP2P = false, skipLz4Probe = false) {
@@ -1514,8 +1821,30 @@ function initRxWorkerPool() {
   if (typeof Worker !== "function" || typeof window === "undefined" || !window.isSecureContext) return;
   const code = `"use strict";
 const HEADER_LEN = ${HEADER_LEN};
+const ENTROPY_HIST = new Uint16Array(256);
+const LZ4_HASH_TABLE = new Int32Array(4096);
+const HAS_DEFLATE_ZLIB = (() => {
+  if (typeof CompressionStream !== "function" || typeof DecompressionStream !== "function") return false;
+  try { new CompressionStream("deflate"); new DecompressionStream("deflate"); return true; } catch { return false; }
+})();
+const HAS_DEFLATE_RAW = (() => {
+  if (typeof CompressionStream !== "function" || typeof DecompressionStream !== "function") return false;
+  try { new CompressionStream("deflate-raw"); new DecompressionStream("deflate-raw"); return true; } catch { return false; }
+})();
 let wAesKey = null;
 ${deriveChunkNonce.toString()}
+${isConstantChunk.toString()}
+${estimateShannonEntropy.toString()}
+${estimateDelta16HighEntropy.toString()}
+${estimateDelta2HighEntropy.toString()}
+${delta16ShuffleForward.toString()}
+${delta16ShuffleInverse.toString()}
+${delta2ShuffleForward.toString()}
+${delta2ShuffleInverse.toString()}
+${estimateShuffle4Entropy.toString()}
+${shuffle4Forward.toString()}
+${shuffle4Inverse.toString()}
+${lz4CompressBlock.toString()}
 ${lz4DecompressBlock.toString()}
 ${runStreamTransform.toString()}
 self.onmessage = async (ev) => {
@@ -1523,6 +1852,89 @@ self.onmessage = async (ev) => {
   if (m.op === "setKey") {
     wAesKey = m.key;
     self.postMessage({ op: "keyAck", hasKey: Boolean(wAesKey) });
+    return;
+  }
+  if (m.op === "encodeRelay") {
+    try {
+      if (!wAesKey) throw new Error("No key");
+      const chunkBytes = new Uint8Array(m.chunkAb);
+      const salt = new Uint8Array(m.saltAb);
+      let frameType = 0x02;
+      let body = chunkBytes;
+      if (isConstantChunk(chunkBytes)) {
+        const sparse = new Uint8Array(5);
+        sparse[0] = chunkBytes[0];
+        new DataView(sparse.buffer).setUint32(1, chunkBytes.length, false);
+        frameType = 0x04;
+        body = sparse;
+      } else if (!m.skipComp && chunkBytes.length >= 512) {
+        const h0 = estimateShannonEntropy(chunkBytes);
+        if (HAS_DEFLATE_ZLIB || HAS_DEFLATE_RAW) {
+          const useZlib = HAS_DEFLATE_ZLIB;
+          const fmt = useZlib ? "deflate" : "deflate-raw";
+          if (h0 < 7.35) {
+            try {
+              const def = await runStreamTransform(chunkBytes, CompressionStream, fmt);
+              if (def.length < Math.floor(chunkBytes.length * 0.92)) {
+                frameType = useZlib ? 0x08 : 0x03;
+                body = def;
+              }
+            } catch {}
+          }
+          if (frameType === 0x02 && chunkBytes.length >= 1024) {
+            const hD1 = estimateDelta16HighEntropy(chunkBytes);
+            const hD2 = hD1 < 6.5 ? estimateDelta2HighEntropy(chunkBytes) : 8.0;
+            if (hD2 < hD1 - 0.15 && hD2 < 5.5 && useZlib) {
+              try {
+                const def = await runStreamTransform(delta2ShuffleForward(chunkBytes), CompressionStream, fmt);
+                if (def.length < Math.floor(chunkBytes.length * 0.90)) {
+                  frameType = 0x0a;
+                  body = def;
+                }
+              } catch {}
+            } else if (hD1 < 5.5) {
+              try {
+                const def = await runStreamTransform(delta16ShuffleForward(chunkBytes), CompressionStream, fmt);
+                if (def.length < Math.floor(chunkBytes.length * 0.90)) {
+                  frameType = useZlib ? 0x09 : 0x07;
+                  body = def;
+                }
+              } catch {}
+            } else if (useZlib && estimateShuffle4Entropy(chunkBytes) < 4.5) {
+              try {
+                const def = await runStreamTransform(shuffle4Forward(chunkBytes), CompressionStream, fmt);
+                if (def.length < Math.floor(chunkBytes.length * 0.90)) {
+                  frameType = 0x0b;
+                  body = def;
+                }
+              } catch {}
+            }
+          }
+        } else if (h0 < 7.30) {
+          const lz4 = lz4CompressBlock(chunkBytes);
+          if (lz4) { frameType = 0x05; body = lz4; }
+        }
+      }
+      const header = new Uint8Array(HEADER_LEN);
+      header[0] = frameType;
+      header[1] = m.txSlot & 0xff;
+      header[2] = m.gen & 0xff;
+      header[3] = m.slotId & 0xff;
+      const hv = new DataView(header.buffer);
+      hv.setUint32(4, m.seq >>> 0, false);
+      hv.setUint32(8, m.sentMs32 >>> 0, false);
+      hv.setUint32(12, m.pn >>> 0, false);
+      const iv = deriveChunkNonce(salt, frameType, m.seq, m.gen);
+      const encrypted = new Uint8Array(
+        await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: header }, wAesKey, body)
+      );
+      const packet = new Uint8Array(HEADER_LEN + encrypted.length);
+      packet.set(header, 0);
+      packet.set(encrypted, HEADER_LEN);
+      self.postMessage({ id: m.id, ok: true, frameType, pktAb: packet.buffer }, [packet.buffer]);
+    } catch {
+      self.postMessage({ id: m.id, ok: false });
+    }
     return;
   }
   if (m.op === "decodeRelay") {
@@ -1550,6 +1962,20 @@ self.onmessage = async (ev) => {
         chunk = out;
       } else if (frameType === 0x03) {
         chunk = await runStreamTransform(chunk, DecompressionStream);
+      } else if (frameType === 0x07) {
+        const rawShuf = await runStreamTransform(chunk, DecompressionStream, "deflate-raw");
+        chunk = delta16ShuffleInverse(rawShuf);
+      } else if (frameType === 0x08) {
+        chunk = await runStreamTransform(chunk, DecompressionStream, "deflate");
+      } else if (frameType === 0x09) {
+        const rawShuf = await runStreamTransform(chunk, DecompressionStream, "deflate");
+        chunk = delta16ShuffleInverse(rawShuf);
+      } else if (frameType === 0x0a) {
+        const rawShuf = await runStreamTransform(chunk, DecompressionStream, "deflate");
+        chunk = delta2ShuffleInverse(rawShuf);
+      } else if (frameType === 0x0b) {
+        const rawShuf = await runStreamTransform(chunk, DecompressionStream, "deflate");
+        chunk = shuffle4Inverse(rawShuf);
       }
       const copyOut = chunk.byteOffset === 0 && chunk.byteLength === chunk.buffer.byteLength ? chunk.buffer : chunk.slice().buffer;
       self.postMessage({ id: m.id, ok: true, frameType, seq, sentMs32, chunkAb: copyOut }, [copyOut]);
@@ -1619,6 +2045,40 @@ self.postMessage({ op: "ready" });`;
   } catch {
     rxWorkers.length = 0;
   }
+}
+
+
+function encodeRelayChunkOffloaded(salt, seq, sentMs32, gen, txSlot, slotId, pn, chunkOwned, skipComp) {
+  const readyWorkers = rxWorkers.filter((w) => w.ready && w.hasKey);
+  if (readyWorkers.length > 0) {
+    const wEntry = readyWorkers.length > 1 && readyWorkers[1].busy < readyWorkers[0].busy
+      ? readyWorkers[1]
+      : readyWorkers[0];
+    const id = nextRxJobId++;
+    const chunkAb = chunkOwned.byteOffset === 0 && chunkOwned.byteLength === chunkOwned.buffer.byteLength
+      ? chunkOwned.buffer
+      : chunkOwned.slice().buffer;
+    const saltAb = salt.slice().buffer;
+    wEntry.busy += 1;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        if (!rxWorkerPending.has(id)) return;
+        rxWorkerPending.delete(id);
+        wEntry.busy = Math.max(0, wEntry.busy - 1);
+        reject(new Error("Worker encode timeout"));
+      }, 900);
+      rxWorkerPending.set(id, { resolve, reject, entry: wEntry, timer });
+      wEntry.worker.postMessage(
+        { op: "encodeRelay", id, chunkAb, saltAb, seq, sentMs32, gen, txSlot, slotId, pn, skipComp },
+        [chunkAb, saltAb]
+      );
+    }).then((res) => ({ frameType: res.frameType, pkt: new Uint8Array(res.pktAb) }));
+  }
+  return prepareOutgoingPayloadAsync(chunkOwned, false, skipComp)
+    .then(({ frameType, body }) =>
+      encryptChunkWithXorNonce(salt, frameType, seq, sentMs32, gen, txSlot, slotId, pn, body)
+        .then((pkt) => ({ frameType, pkt }))
+    );
 }
 
 function broadcastAesKeyToWorkers(aesKey) {
@@ -1737,6 +2197,12 @@ async function decryptChunkWithXorNonce(salt, bytes) {
 }
 
 // === Dual-Broker Simultaneous WSS Signaling & Multipath Relay ===
+function getSlotTopic(baseTopic, slot) {
+  if (!baseTopic) return "";
+  if (baseTopic.includes("/stream/")) return `${baseTopic}/s${slot.id}`;
+  return baseTopic;
+}
+
 function mqttSubscribeSlot(slot, topic, opts = { qos: 1 }) {
   return new Promise((resolve, reject) => {
     if (!slot.client) return reject(new Error("MQTT unavailable"));
@@ -1756,7 +2222,8 @@ function mqttPublishSlot(slot, topic, payload, opts = { qos: 1 }) {
           reject(new Error("MQTT PUBACK timeout"));
         }, 2500)
       : null;
-    slot.client.publish(topic, payload, opts, (err) => {
+    const actualTopic = topic.includes("/stream/") ? getSlotTopic(topic, slot) : topic;
+    slot.client.publish(actualTopic, payload, opts, (err) => {
       if (settled) return;
       settled = true;
       if (timer) clearTimeout(timer);
@@ -1777,13 +2244,21 @@ function startBrokerSlot(slot) {
   const brokerUrl = MQTT_BROKERS[slot.brokerIdx % MQTT_BROKERS.length];
   let settled = false;
 
-  const client = mqtt.connect(brokerUrl, {
+  const useV5 = slot.protoVer !== 4;
+  const connectOpts = {
     clientId: `airshare_${myId}_${slot.id}_${Math.random().toString(16).slice(2, 7)}`,
     clean: true,
+    protocolVersion: useV5 ? 5 : 4,
     connectTimeout: 4500,
     reconnectPeriod: 2000,
     keepalive: 25
-  });
+  };
+  if (useV5) {
+    connectOpts.autoUseTopicAlias = true;
+    connectOpts.autoAssignTopicAlias = true;
+    connectOpts.properties = { topicAliasMaximum: 16, receiveMaximum: 64 };
+  }
+  const client = mqtt.connect(brokerUrl, connectOpts);
   slot.client = client;
 
   const failoverTimer = setTimeout(() => {
@@ -1806,9 +2281,19 @@ function startBrokerSlot(slot) {
     const inbox = `lanp2p-v2/inbox/${myId}`;
     currentInboxTopic = inbox;
     try {
-      await mqttSubscribeSlot(slot, inbox, { qos: 1 });
+      const subT0 = nowMs();
+      if (slot.id === 0 || slot.id === 3 || slot.id === 6 || slot.id === 7) {
+        await mqttSubscribeSlot(slot, inbox, { qos: 1 });
+        const subRtt = Math.max(15, Math.min(1500, nowMs() - subT0));
+        slot.minRtt = subRtt;
+        slot.ewmaRtt = subRtt;
+      }
       if (relayInTopic) {
-        await mqttSubscribeSlot(slot, relayInTopic, { qos: 1 });
+        const st0 = nowMs();
+        await mqttSubscribeSlot(slot, getSlotTopic(relayInTopic, slot), { qos: 1 });
+        const srtt = Math.max(15, Math.min(1500, nowMs() - st0));
+        slot.minRtt = Math.min(slot.minRtt, srtt);
+        slot.ewmaRtt = slot.ewmaRtt * 0.5 + srtt * 0.5;
       }
       if (connectingTargetId && !isRelayReady) {
         sendMqttOffer("hello", connectingTargetId, currentAttemptId);
@@ -1826,8 +2311,9 @@ function startBrokerSlot(slot) {
       } catch {}
       return;
     }
-    if (relayInTopic && topic === relayInTopic) {
+    if (relayInTopic && (topic === relayInTopic || topic === getSlotTopic(relayInTopic, slot))) {
       lastInboundRelaySlotId = slot.id;
+      slot.lastRxAt = nowMs();
       handleEncryptedRelayPacket(payload);
     }
   });
@@ -1862,7 +2348,12 @@ function startBrokerSlot(slot) {
       settled = true;
       clearTimeout(failoverTimer);
       try { client.end(true); } catch {}
-      slot.brokerIdx = (nextFailoverBrokerIdx++) % MQTT_BROKERS.length;
+      if (slot.protoVer === 5) {
+        slot.protoVer = 4;
+      } else {
+        slot.protoVer = 5;
+        slot.brokerIdx = (nextFailoverBrokerIdx++) % MQTT_BROKERS.length;
+      }
       startBrokerSlot(slot);
     }
   });
@@ -1878,8 +2369,12 @@ function rotateDegradedBrokerSlot(slot) {
   slot.ready = false;
   slot.inflight = 0;
   slot.nextSendAt = 0;
-  slot.cwnd = 10;
-  slot.inflightHi = 22;
+  slot.cwnd = 14;
+  slot.inflightLong = 32;
+  slot.inflightShort = Infinity;
+  slot.probeUpRounds = 0;
+  slot.ackedInRound = 0;
+  slot.lostInRound = 0;
   const oldClient = slot.client;
   slot.client = null;
   if (oldClient) {
@@ -1893,16 +2388,32 @@ function rotateDegradedBrokerSlot(slot) {
 
 async function subscribeAllBrokers(topic) {
   const ready = getReadyBrokers();
-  await Promise.all(ready.map((s) => mqttSubscribeSlot(s, topic, { qos: 1 }).catch(() => {})));
+  await Promise.all(ready.map((s) => {
+    const t = topic.includes("/stream/") ? getSlotTopic(topic, s) : topic;
+    if (!topic.includes("/stream/") && !(s.id === 0 || s.id === 3 || s.id === 6 || s.id === 7)) return Promise.resolve();
+    const t0 = nowMs();
+    return mqttSubscribeSlot(s, t, { qos: 1 }).then(() => {
+      const rtt = Math.max(15, Math.min(1500, nowMs() - t0));
+      s.minRtt = Math.min(s.minRtt, rtt);
+      s.ewmaRtt = s.ewmaRtt * 0.5 + rtt * 0.5;
+    }).catch(() => {});
+  }));
 }
 
 async function publishOnBestBroker(topic, payload, opts = { qos: 1 }) {
   const ready = getReadyBrokers();
   if (ready.length === 0) throw new Error("No MQTT broker ready");
-  const preferred = lastInboundRelaySlotId >= 0 ? ready.find((s) => s.id === lastInboundRelaySlotId) : null;
-  let best = preferred || ready[0];
-  for (let i = 0; i < ready.length; i++) {
-    if (ready[i].inflight < best.inflight) best = ready[i];
+  const now = nowMs();
+  const liveRx = ready.filter((s) => s.lastRxAt > 0 && (now - s.lastRxAt) < 1200);
+  const pool = liveRx.length > 0 ? liveRx : ready;
+  let best = pool[0];
+  let bestScore = best.ewmaRtt + best.inflight * 4;
+  for (let i = 1; i < pool.length; i++) {
+    const sc = pool[i].ewmaRtt + pool[i].inflight * 4;
+    if (sc < bestScore) {
+      bestScore = sc;
+      best = pool[i];
+    }
   }
   return mqttPublishSlot(best, topic, payload, opts);
 }
@@ -1913,7 +2424,11 @@ async function publishOnAllReadyBrokers(topic, payload, opts = { qos: 1 }) {
   return new Promise((resolve, reject) => {
     let done = false;
     let remaining = ready.length;
-    for (const s of ready) {
+    const targets = topic.includes("/stream/")
+      ? ready
+      : ready.filter((s, idx, arr) => arr.findIndex((x) => x.brokerIdx === s.brokerIdx) === idx);
+    remaining = targets.length;
+    for (const s of targets) {
       mqttPublishSlot(s, topic, payload, opts).then(
         () => {
           if (!done) {
@@ -1971,7 +2486,7 @@ async function handleInboxMessage(msg) {
       const nextOut = `lanp2p-v2/stream/${msg.attemptId}/from-${myId}`;
       if (relayInTopic && relayInTopic !== nextIn) {
         for (const s of brokerSlots) {
-          if (s.client) { try { s.client.unsubscribe(relayInTopic); } catch {} }
+          if (s.client) { try { s.client.unsubscribe(getSlotTopic(relayInTopic, s)); } catch {} }
         }
       }
       relayInTopic = nextIn;
@@ -2000,17 +2515,14 @@ async function handleInboxMessage(msg) {
       const nextOut = `lanp2p-v2/stream/${msg.attemptId}/from-${myId}`;
       if (relayInTopic && relayInTopic !== nextIn) {
         for (const s of brokerSlots) {
-          if (s.client) { try { s.client.unsubscribe(relayInTopic); } catch {} }
+          if (s.client) { try { s.client.unsubscribe(getSlotTopic(relayInTopic, s)); } catch {} }
         }
       }
       relayInTopic = nextIn;
       relayOutTopic = nextOut;
       await subscribeAllBrokers(relayInTopic);
       isRelayReady = true;
-      enterConnectedState(msg.from, "relay");
-      if (HAS_NATIVE_RTC && !hasOpenP2P()) {
-        sendControlMessage({ type: "rtc-ready" }, false).catch(() => {});
-      }
+      enterConnectedState(msg.from, "relay", true);
     } catch {}
   } else if (msg.kind === "busy") {
     if (msg.from === connectingTargetId) {
@@ -2215,6 +2727,15 @@ function cleanupNativePc() {
   if (!isDirectP2P) isLocalLanP2P = false;
 }
 
+function toUint8ArraySafe(raw) {
+  if (!raw) return null;
+  if (ArrayBuffer.isView(raw)) return new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength);
+  if (raw instanceof ArrayBuffer || Object.prototype.toString.call(raw) === "[object ArrayBuffer]") {
+    return new Uint8Array(raw);
+  }
+  return null;
+}
+
 function attachNativeDataChannel(dc, pc, remoteId, isInitiator) {
   if (!dc) return;
   const label = dc.label || "stripe-0";
@@ -2260,15 +2781,12 @@ function attachNativeDataChannel(dc, pc, remoteId, isInitiator) {
   dc.onopen = onDcOpen;
   dc.onmessage = (ev) => {
     const raw = ev.data;
-    if (raw instanceof ArrayBuffer) {
-      handleP2PRawPacket(new Uint8Array(raw));
+    const u8 = toUint8ArraySafe(raw);
+    if (u8) {
+      handleP2PRawPacket(u8);
       return;
     }
-    if (ArrayBuffer.isView(raw)) {
-      handleP2PRawPacket(new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength));
-      return;
-    }
-    if (raw instanceof Blob) {
+    if (raw && typeof raw.arrayBuffer === "function") {
       p2pRecvChain = p2pRecvChain
         .then(async () => handleP2PRawPacket(new Uint8Array(await raw.arrayBuffer())))
         .catch(() => {});
@@ -2320,7 +2838,7 @@ function ensureNativePcs(remoteId, sessionId, isInitiator, count = P2P_LANES.len
         if (localIceBatch.length >= 8) {
           flushLocalIceBatch(sessionId);
         } else if (!localIceFlushTimer) {
-          localIceFlushTimer = setTimeout(() => flushLocalIceBatch(sessionId), 100);
+          localIceFlushTimer = setTimeout(() => flushLocalIceBatch(sessionId), 15);
         }
       } else {
         flushLocalIceBatch(sessionId);
@@ -2350,7 +2868,7 @@ function ensureNativePcs(remoteId, sessionId, isInitiator, count = P2P_LANES.len
 
     if (isInitiator) {
       try {
-        const dc = pc.createDataChannel(P2P_LANES[laneIdx], { ordered: true });
+        const dc = pc.createDataChannel(P2P_LANES[laneIdx], { ordered: false });
         attachNativeDataChannel(dc, pc, remoteId, true);
       } catch {}
     }
@@ -2542,15 +3060,12 @@ function attachWebRtcConn(conn) {
   };
 
   conn.on("data", (raw) => {
-    if (raw instanceof ArrayBuffer) {
-      handleP2PRawPacket(new Uint8Array(raw));
+    const u8 = toUint8ArraySafe(raw);
+    if (u8) {
+      handleP2PRawPacket(u8);
       return;
     }
-    if (ArrayBuffer.isView(raw)) {
-      handleP2PRawPacket(new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength));
-      return;
-    }
-    if (raw instanceof Blob) {
+    if (raw && typeof raw.arrayBuffer === "function") {
       p2pRecvChain = p2pRecvChain
         .then(async () => handleP2PRawPacket(new Uint8Array(await raw.arrayBuffer())))
         .catch((err) => console.error("P2P recv error:", err));
@@ -2785,12 +3300,17 @@ function enterConnectedState(remoteId, mode, fromLocalInitiator = false) {
   if (mode === "p2p" && !isRelayReady && hasAnyMqttReady() && (wasConnectingTarget || fromLocalInitiator || currentAttemptId)) {
     sendMqttOffer("hello", remoteId, currentAttemptId || issueAttemptId());
   }
-  if (mode === "relay" && HAS_NATIVE_RTC && !hasOpenP2P() && myId < remoteId) {
-    setTimeout(() => {
-      if (pairedPeerId === remoteId && isRelayReady && !hasOpenP2P()) {
-        startNativeWebRtc(remoteId);
-      }
-    }, 600);
+  if (mode === "relay" && HAS_NATIVE_RTC && !hasOpenP2P()) {
+    if (myId < remoteId) {
+      const delay = fromLocalInitiator ? 10 : 900;
+      setTimeout(() => {
+        if (pairedPeerId === remoteId && isRelayReady && !hasOpenP2P() && !nativePc) {
+          startNativeWebRtc(remoteId, true);
+        }
+      }, delay);
+    } else if (fromLocalInitiator) {
+      sendControlMessage({ type: "rtc-ready" }, false).catch(() => {});
+    }
   }
 
   setConnectingUI(false);
@@ -2892,7 +3412,7 @@ function resetToConnectPanel(statusMsg = "") {
 
   if (relayInTopic) {
     for (const s of brokerSlots) {
-      if (s.client) { try { s.client.unsubscribe(relayInTopic); } catch {} }
+      if (s.client) { try { s.client.unsubscribe(getSlotTopic(relayInTopic, s)); } catch {} }
     }
   }
   relayInTopic = "";
@@ -2910,6 +3430,7 @@ function resetToConnectPanel(statusMsg = "") {
     tx.abort(new Error("Disconnected"));
   }
   outgoingTransfers.clear();
+  outgoingBySlot.clear();
   incomingTransfers.clear();
   completedTransfers.clear();
   txSlotMap.clear();
@@ -3194,12 +3715,86 @@ function createSlabReader(file, chunkSize) {
 }
 
 // === Multipath ECF Scheduler, Tail Cloning, Mid-File P2P Cutover & Resume ===
+const outgoingBySlot = new Map();
+
 function buildControlFrame(obj) {
   const jsonBytes = textEncoder.encode(JSON.stringify(obj));
   const frame = new Uint8Array(1 + jsonBytes.length);
   frame[0] = 0x01;
   frame.set(jsonBytes, 1);
   return frame;
+}
+
+function buildBinarySackFrame(txSlot, sackSeq, cumSeq, grantSeq, echoTs, owdDeltaMs, sackWords, isComplete, isRedundant) {
+  let wc = 0;
+  if (sackWords && sackWords.length > 0) {
+    for (let i = Math.min(8, sackWords.length) - 1; i >= 0; i--) {
+      if ((sackWords[i] >>> 0) !== 0) { wc = i + 1; break; }
+    }
+  }
+  const frame = new Uint8Array(18 + wc * 4);
+  const dv = new DataView(frame.buffer);
+  frame[0] = 0x10;
+  frame[1] = txSlot & 0xff;
+  frame[2] = (isComplete ? 1 : 0) | (isRedundant ? 2 : 0) | (owdDeltaMs > 0 ? 4 : 0);
+  frame[3] = wc;
+  dv.setUint16(4, (sackSeq || 0) & 0xffff, false);
+  dv.setUint32(6, (cumSeq + 1) >>> 0, false);
+  const gDelta = Math.max(0, Math.min(65535, (grantSeq - cumSeq) | 0));
+  dv.setUint16(10, gDelta, false);
+  dv.setUint32(12, (echoTs || 0) >>> 0, false);
+  dv.setUint16(16, Math.max(0, Math.min(65535, owdDeltaMs | 0)), false);
+  for (let i = 0; i < wc; i++) {
+    dv.setUint32(18 + i * 4, sackWords[i] >>> 0, false);
+  }
+  return frame;
+}
+
+function parseBinarySackFrame(bytes) {
+  if (!bytes || bytes.length < 18 || bytes[0] !== 0x10) return null;
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const txSlot = bytes[1];
+  const flags = bytes[2];
+  const wc = Math.min(8, bytes[3]);
+  if (bytes.length < 18 + wc * 4) return null;
+  const sackSeq = dv.getUint16(4, false);
+  const cumSeq = dv.getUint32(6, false) - 1;
+  const grantDelta = dv.getUint16(10, false);
+  const echoTs = dv.getUint32(12, false);
+  const owdDeltaMs = dv.getUint16(16, false);
+  const sackWords = new Array(wc);
+  for (let i = 0; i < wc; i++) {
+    sackWords[i] = dv.getUint32(18 + i * 4, false);
+  }
+  return {
+    type: "sack",
+    txSlot,
+    sackSeq,
+    cumSeq,
+    grantSeq: cumSeq + grantDelta,
+    echoTs,
+    owdDeltaMs: (flags & 4) ? owdDeltaMs : 0,
+    sackWords,
+    complete: Boolean(flags & 1),
+    redundancy: Boolean(flags & 2)
+  };
+}
+
+async function sendBinarySackFrame(frame, preferP2P, redundant) {
+  if (preferP2P && hasOpenP2P()) {
+    const lane = pickLowestBufferedP2PLane();
+    if (trySendOnP2PLane(lane, frame, true)) return;
+  }
+  if (isRelayReady && hasAnyMqttReady()) {
+    try {
+      const pkt = await encryptControlPacket(frame);
+      if (redundant) {
+        await publishOnAllReadyBrokers(relayOutTopic, pkt, { qos: 0 });
+      } else {
+        await publishOnBestBroker(relayOutTopic, pkt, { qos: 0 });
+      }
+    } catch {}
+  }
 }
 
 function buildP2PChunkFrame(frameType, seq, bodyBytes, sentMs32, attemptGen, txSlot) {
@@ -3359,19 +3954,12 @@ function sendFiles(files, onAfterDone) {
     document.getElementById("sendProgressBox").style.display = "block";
     scheduleSendUi(fileArray[0].name, 0, fileArray[0].size, nowMs());
   }
-  const preparedPromise = (async () => {
-    const out = [];
-    for (const f of fileArray) {
-      out.push(await prepareSafeOutgoingFile(f));
-    }
-    return out;
-  })();
-  preparedPromise.catch(() => {});
+  const prepPromises = fileArray.map((f) => prepareSafeOutgoingFile(f));
+  prepPromises.forEach((p) => p.catch(() => {}));
 
   sendQueue = sendQueue
     .then(async () => {
-      const prepared = await preparedPromise;
-      await processSendQueue(prepared);
+      await processSendQueue(prepPromises);
     })
     .catch((err) => {
       console.error(err);
@@ -3400,20 +3988,44 @@ function xorInto(dst, src) {
   for (; i < n; i++) dst[i] ^= src[i];
 }
 
-async function processSendQueue(files) {
+async function processSendQueue(filePromises) {
   const progressBox = document.getElementById("sendProgressBox");
   progressBox.style.display = "block";
 
+  // Concurrent txSlot stream multiplexing for batches of small/medium files (<= 1MB)
+  const resolved = [];
+  for (let i = 0; i < filePromises.length; i++) {
+    resolved.push(await filePromises[i]);
+  }
+  await ensureConnected(10000);
+
+  if (resolved.length > 1 && resolved.every((f) => f.size <= 1024 * 1024)) {
+    const maxConc = Math.min(3, resolved.length);
+    let cursor = 0;
+    const workers = Array.from({ length: maxConc }, async () => {
+      while (cursor < resolved.length) {
+        const file = resolved[cursor++];
+        const startedAt = nowMs();
+        scheduleSendUi(file.name, 0, file.size, startedAt);
+        await sendFileUnified(file, startedAt, null);
+        addFileToList(file.name, file.size, file.type, null, "送信");
+      }
+    });
+    await Promise.all(workers);
+    setTimeout(() => { progressBox.style.display = "none"; }, 1400);
+    return;
+  }
+
   let nextReader = null;
-  for (let idx = 0; idx < files.length; idx++) {
-    const file = files[idx];
+  for (let idx = 0; idx < resolved.length; idx++) {
+    const file = resolved[idx];
     await ensureConnected(10000);
 
     const estChunk = hasOpenP2P() ? getNegotiatedP2PChunkSize() : RELAY_CHUNK_SIZE;
     const curReader = nextReader && nextReader.chunkSize === estChunk ? nextReader : null;
     nextReader = null;
-    if (idx + 1 < files.length && files[idx + 1].size > 0) {
-      nextReader = createSlabReader(files[idx + 1], estChunk);
+    if (idx + 1 < resolved.length && resolved[idx + 1].size > 0) {
+      nextReader = createSlabReader(resolved[idx + 1], estChunk);
       nextReader.prefetchZero();
     }
 
@@ -3438,7 +4050,7 @@ function getNegotiatedP2PChunkSize() {
       if (maxMsg < minMaxMsg) minMaxMsg = maxMsg;
     }
   }
-  if (hasPc) return minMaxMsg >= 65536 ? 32 * 1024 : 16 * 1024;
+  if (hasPc) return minMaxMsg >= 65536 ? 64 * 1024 : 16 * 1024;
   return 48 * 1024;
 }
 
@@ -3447,21 +4059,47 @@ function getMqttBufferedAmount(slot) {
   return ws && typeof ws.bufferedAmount === "number" ? ws.bufferedAmount : 0;
 }
 
+function getEffectiveSlotCwnd(slot) {
+  return Math.max(6, Math.min(slot.cwnd, slot.inflightLong, slot.inflightShort));
+}
+
 function pickEcfBrokerSlot(excludeSlotId = -1, bypassCwnd = false) {
   const ready = getReadyBrokers();
-  let best = null;
-  let bestScore = Infinity;
+  let fastestRtt = Infinity;
+  for (const s of ready) {
+    if (s.ewmaRtt < fastestRtt) fastestRtt = s.ewmaRtt;
+  }
+  let bestFast = null;
+  let bestFastScore = Infinity;
+  let bestAny = null;
+  let bestAnyScore = Infinity;
+  const fastRttCeiling = Number.isFinite(fastestRtt) ? (fastestRtt * 1.45 + 15) : Infinity;
+
   for (const slot of ready) {
     if (slot.id === excludeSlotId) continue;
-    if (!bypassCwnd && slot.inflight >= slot.cwnd) continue;
-    if (getMqttBufferedAmount(slot) >= 128 * 1024) continue;
-    const score = ((slot.inflight + 1) * slot.ewmaRtt) / Math.max(1, slot.cwnd);
-    if (score < bestScore) {
-      bestScore = score;
-      best = slot;
+    const effCwnd = getEffectiveSlotCwnd(slot);
+    if (!bypassCwnd && slot.inflight >= effCwnd) continue;
+    if (getMqttBufferedAmount(slot) >= 256 * 1024) continue;
+    const lossPenalty = 1 + (slot.lossStreak * 0.35);
+    const score = ((slot.ewmaRtt * 0.5) + (((slot.inflight + 1) * slot.ewmaRtt) / Math.max(1, effCwnd))) * lossPenalty;
+    if (slot.ewmaRtt <= fastRttCeiling && slot.lossStreak === 0) {
+      if (score < bestFastScore) {
+        bestFastScore = score;
+        bestFast = slot;
+      }
+    }
+    if (score < bestAnyScore) {
+      bestAnyScore = score;
+      bestAny = slot;
     }
   }
-  return best;
+  if (bestFast) return bestFast;
+  // Only spill to slow standby brokers if all fast-tier brokers are saturated or degraded
+  const fastTierExists = ready.some((s) => s.id !== excludeSlotId && s.ewmaRtt <= fastRttCeiling && s.lossStreak === 0);
+  if (fastTierExists && bestAny && bestAny.ewmaRtt > fastestRtt * 1.85 + 25) {
+    return null;
+  }
+  return bestAny;
 }
 
 function getFastestReadyBroker() {
@@ -3497,7 +4135,7 @@ async function sendFileUnified(file, startedAt, preReader = null) {
     maxSackSeq: 0,
     ackedCount: 0,
     uniqueDispatched: 0,
-    grantSeq: totalChunks > 0 ? Math.min(totalChunks - 1, (startedOnP2P ? 224 : 56) - 1) : -1,
+    grantSeq: totalChunks > 0 ? Math.min(totalChunks - 1, (startedOnP2P ? 224 : 128) - 1) : -1,
     lastProgressAt: nowMs(),
     lastP2PAckAt: nowMs(),
     lastResumeQueryAt: 0,
@@ -3565,13 +4203,15 @@ async function sendFileUnified(file, startedAt, preReader = null) {
       const prevCum = this.cumSeq;
       const prevAcked = this.ackedCount;
       const cum = Math.min(totalChunks - 1, msg.cumSeq);
-      const maxHorizon = hasOpenP2P() ? 224 : 56;
+      const maxHorizon = hasOpenP2P() ? 224 : 128;
       const nextCum = Math.max(this.cumSeq, cum);
       const hasSackSeq = typeof msg.sackSeq === "number";
-      const isFreshSack = hasSackSeq ? msg.sackSeq > this.maxSackSeq : cum >= this.cumSeq;
-      if (hasSackSeq && msg.sackSeq > this.maxSackSeq) {
+      const seqDiff = hasSackSeq ? (((msg.sackSeq - this.maxSackSeq) & 0xffff) << 16) >> 16 : 0;
+      const isFreshSack = hasSackSeq ? (seqDiff > 0) : cum >= this.cumSeq;
+      if (hasSackSeq && seqDiff > 0) {
         this.maxSackSeq = msg.sackSeq;
       }
+      const owdDelta = typeof msg.owdDeltaMs === "number" ? msg.owdDeltaMs : 0;
       if (typeof msg.grantSeq === "number" && (isFreshSack || cum >= this.cumSeq)) {
         this.grantSeq = Math.min(totalChunks - 1, Math.max(-1, nextCum) + maxHorizon, Math.max(this.grantSeq, msg.grantSeq));
       } else {
@@ -3589,18 +4229,39 @@ async function sendFileUnified(file, startedAt, preReader = null) {
             localSlotInflight[sid] -= 1;
             slot.inflight = Math.max(0, slot.inflight - 1);
           }
+          slot.ackedInRound += 1;
           if (rttSample >= 1 && rttSample < 15000) {
             slot.minRtt = Math.min(slot.minRtt, rttSample);
+            const rttDiff = Math.abs(rttSample - slot.ewmaRtt);
+            slot.rttVar = slot.rttVar * 0.75 + rttDiff * 0.25;
             slot.ewmaRtt = slot.ewmaRtt * 0.8 + rttSample * 0.2;
-            if (rttSample > slot.minRtt * 1.45 + 25 && now - slot.lastCongestionAt > slot.minRtt) {
+            const forwardCongested = (rttSample > slot.minRtt * 1.65 + 40) && (owdDelta === 0 || owdDelta > 90);
+            if (forwardCongested && now - slot.lastCongestionAt > Math.max(120, slot.minRtt)) {
               slot.lastCongestionAt = now;
-              slot.inflightHi = Math.max(8, Math.floor(slot.cwnd * 0.85));
-              slot.cwnd = Math.max(8, Math.min(slot.cwnd, slot.inflightHi));
+              slot.inflightShort = Math.max(8, Math.floor(slot.cwnd * 0.78));
+              slot.cwnd = Math.max(8, Math.min(slot.cwnd, slot.inflightShort));
             } else {
-              slot.cwnd = Math.min(slot.inflightHi, slot.cwnd + 1);
+              slot.cwnd = Math.min(slot.inflightLong, slot.cwnd + 1);
             }
           } else {
-            slot.cwnd = Math.min(slot.inflightHi, slot.cwnd + 1);
+            slot.cwnd = Math.min(slot.inflightLong, slot.cwnd + 1);
+          }
+          // BBRv3 ProbeBW_REFILL / ProbeBW_UP: reset short-term cap and grow inflightLong exponentially when clean
+          if (now - slot.lastProbeAt > Math.max(1500, slot.minRtt * 8) || slot.ackedInRound >= 16) {
+            const totalRound = slot.ackedInRound + slot.lostInRound;
+            const lossRatio = totalRound > 0 ? (slot.lostInRound / totalRound) : 0;
+            slot.lastProbeAt = now;
+            slot.inflightShort = Infinity;
+            if (lossRatio <= 0.025 && slot.cwnd >= slot.inflightLong - 2) {
+              const inc = 1 << Math.min(3, slot.probeUpRounds);
+              slot.inflightLong = Math.min(48, slot.inflightLong + inc);
+              slot.probeUpRounds = Math.min(4, slot.probeUpRounds + 1);
+            } else if (lossRatio > 0.03) {
+              slot.inflightLong = Math.max(10, Math.floor(slot.cwnd * 0.82));
+              slot.probeUpRounds = 0;
+            }
+            slot.ackedInRound = 0;
+            slot.lostInRound = 0;
           }
           this.sentSlot[seq] = -2;
         }
@@ -3695,6 +4356,7 @@ async function sendFileUnified(file, startedAt, preReader = null) {
     return sid;
   };
   outgoingTransfers.set(transferId, txState);
+  outgoingBySlot.set(txSlot, txState);
   syncWakeLock();
 
   try {
@@ -3718,7 +4380,11 @@ async function sendFileUnified(file, startedAt, preReader = null) {
     if (startedOnP2P && isRelayReady && hasAnyMqttReady()) {
       sendControlMessage(fileStartMsg, false).catch(() => {});
     }
-    await Promise.race([fileStartPromise, sleep(startedOnP2P ? 1200 : 250)]);
+    if (totalChunks === 0) {
+      await Promise.race([txState.donePromise, fileStartPromise, sleep(250)]);
+    } else {
+      await Promise.race([fileStartPromise, sleep(startedOnP2P ? 150 : 25)]);
+    }
 
     if (totalChunks > 0) {
       const reader = preReader && preReader.chunkSize === chunkSize ? preReader : createSlabReader(file, chunkSize);
@@ -3771,7 +4437,7 @@ async function sendFileUnified(file, startedAt, preReader = null) {
         }
 
         if (txState.cumSeq < totalChunks - 1 && (loopNow - txState.lastProgressAt) > 300) {
-          const maxHorizon = hasOpenP2P() ? 224 : 56;
+          const maxHorizon = hasOpenP2P() ? 224 : 128;
           const capGrant = Math.min(totalChunks - 1, Math.max(-1, txState.cumSeq) + maxHorizon);
           if (txState.grantSeq < capGrant) {
             txState.grantSeq = Math.min(capGrant, txState.grantSeq + 8);
@@ -3910,15 +4576,24 @@ async function sendFileUnified(file, startedAt, preReader = null) {
                 const minWait = Math.max(30, brokerSlots[sid].minRtt * 0.35);
                 if (age > minWait) shouldRequeue = true;
               }
-              const rtoMs = sid >= 0 ? Math.max(300, brokerSlots[sid].ewmaRtt * 2.2) : 350;
+              const rtoMs = sid >= 0
+                ? Math.max(260, Math.min(1000, brokerSlots[sid].ewmaRtt * 1.6 + Math.max(3 * brokerSlots[sid].rttVar, 25) + 30))
+                : 300;
+              // Cross-path HoL protection: if >= 5 later chunks are already ACKed and this chunk is stuck > 1.6*fastestRtt, clone on faster path
+              if (!shouldRequeue && txState.highestSacked >= s + 5) {
+                const { fastestRtt: fRtt } = getFastestReadyBroker();
+                const crossWait = Math.max(130, Math.min(350, (Number.isFinite(fRtt) ? fRtt : 100) * 1.8));
+                if (age > crossWait) shouldRequeue = true;
+              }
               if (age > rtoMs) {
                 shouldRequeue = true;
                 timedOut = true;
               }
               if (shouldRequeue) {
                 if (sid >= 0 && sid < brokerSlots.length) {
+                  brokerSlots[sid].lostInRound += 1;
                   if (!txState.tailCloned[s] && age <= rtoMs) {
-                    brokerSlots[sid].inflightHi = Math.max(8, Math.floor(brokerSlots[sid].cwnd * 0.85));
+                    brokerSlots[sid].inflightShort = Math.max(8, Math.floor(brokerSlots[sid].cwnd * 0.80));
                   }
                   releaseChunkSlot(s, timedOut);
                 }
@@ -3932,7 +4607,8 @@ async function sendFileUnified(file, startedAt, preReader = null) {
             for (let s = txState.cumSeq + 1; s < totalChunks; s++) {
               if (!txState.acked[s]) unackedTail.push(s);
             }
-            if (unackedTail.length > 0 && unackedTail.length <= 4 && getReadyBrokers().length > 1) {
+            // BitTorrent Endgame Mode: mirror final <= 4 unacked chunks across disjoint paths after half-RTT
+            if (unackedTail.length > 0 && unackedTail.length <= 6 && getReadyBrokers().length > 1) {
               for (const s of unackedTail) {
                 if (!txState.tailCloned[s] && now - txState.sentAt[s] > 25) {
                   txState.tailCloned[s] = 1;
@@ -3942,7 +4618,9 @@ async function sendFileUnified(file, startedAt, preReader = null) {
             }
             for (const s of unackedTail) {
               const sid = txState.sentSlot[s];
-              const tailRto = sid >= 0 ? Math.max(220, brokerSlots[sid].ewmaRtt * 1.7) : 260;
+              const tailRto = sid >= 0
+                ? Math.max(220, Math.min(800, brokerSlots[sid].ewmaRtt * 1.45 + Math.max(3 * brokerSlots[sid].rttVar, 25) + 25))
+                : 260;
               if (txState.sentAt[s] > 0 && now - txState.sentAt[s] > tailRto) {
                 releaseChunkSlot(s, true);
                 retransmitSet.add(s);
@@ -3952,11 +4630,12 @@ async function sendFileUnified(file, startedAt, preReader = null) {
 
           const { readyCount, fastestSlot, fastestRtt } = getFastestReadyBroker();
           let scanFloor = Math.max(0, txState.cumSeq + 1);
-          const batchPromises = [];
-          let paceWaitMs = 0;
-          let relayYieldDeadline = nowMs() + 50;
+          let dispatchedThisTick = 0;
+          let relayYieldDeadline = nowMs() + 45;
+          const totalLostRecent = brokerSlots.reduce((acc, sl) => acc + sl.lostInRound, 0);
+          const fecActiveNow = totalLostRecent > 0 || retransmitSet.size > 0 || (totalChunks - txState.uniqueDispatched) <= FEC_GROUP_SIZE;
 
-          while ((retransmitSet.size > 0 || scanFloor <= txState.grantSeq) && batchPromises.length < 6) {
+          while ((retransmitSet.size > 0 || scanFloor <= txState.grantSeq) && dispatchedThisTick < 16) {
             let seqToSend = -1;
             let isRetry = false;
             let slot = null;
@@ -3980,8 +4659,9 @@ async function sendFileUnified(file, startedAt, preReader = null) {
                   localSlotInflight[prevSid] -= 1;
                   brokerSlots[prevSid].inflight = Math.max(0, brokerSlots[prevSid].inflight - 1);
                 }
+                brokerSlots[prevSid].lostInRound += 1;
                 if (!txState.tailCloned[seqToSend]) {
-                  brokerSlots[prevSid].inflightHi = Math.max(8, Math.floor(brokerSlots[prevSid].cwnd * 0.85));
+                  brokerSlots[prevSid].inflightShort = Math.max(8, Math.floor(brokerSlots[prevSid].cwnd * 0.80));
                 }
                 txState.sentSlot[seqToSend] = -2;
               }
@@ -4036,9 +4716,6 @@ async function sendFileUnified(file, startedAt, preReader = null) {
             const gen = txState.txCount[seqToSend];
             txState.txCount[seqToSend] = gen < 250 ? gen + 1 : 1;
             const ts = nowMs();
-            const earliest = Math.max(ts, slot.nextSendAt || 0);
-            slot.nextSendAt = earliest + RELAY_MIN_SLOT_GAP_MS;
-            paceWaitMs = Math.max(paceWaitMs, earliest - ts);
             const pn = slot.nextPathPn >>> 0;
             slot.nextPathPn = slot.nextPathPn >= 0xfffffffe ? 1 : slot.nextPathPn + 1;
             txState.sentAt[seqToSend] = ts;
@@ -4046,24 +4723,29 @@ async function sendFileUnified(file, startedAt, preReader = null) {
             txState.sentPathPn[seqToSend] = pn;
             slot.inflight += 1;
             localSlotInflight[slot.id] += 1;
+            dispatchedThisTick += 1;
 
-            const skipLz4Relay = lz4FailStreak >= 12 && (seqToSend & 15) !== 0;
-            const { frameType, body } = prepareOutgoingPayload(chunkBytes, false, skipLz4Relay);
-            if (!skipLz4Relay && chunkBytes.length >= 512) {
-              if (frameType === 0x02) lz4FailStreak += 1;
-              else lz4FailStreak = 0;
-            }
-            const p = encryptChunkWithXorNonce(salt, frameType, seqToSend, Math.floor(ts), gen, txSlot, slot.id, pn, body)
-              .then((pkt) => mqttPublishSlot(slot, relayOutTopic, pkt, { qos: 0 }))
+            const skipCompRelay = lz4FailStreak >= 12 && (seqToSend & 7) !== 0;
+            const chunkLen = chunkBytes.length;
+            const chunkOwned = chunkBytes.slice();
+            // Zero-copy off-main-thread Worker compress+AES-GCM encrypt + continuous publish pipeline
+            encodeRelayChunkOffloaded(salt, seqToSend, Math.floor(ts), gen, txSlot, slot.id, pn, chunkOwned, skipCompRelay)
+              .then(({ frameType, pkt }) => {
+                if (!skipCompRelay && chunkLen >= 512) {
+                  if (frameType === 0x02) lz4FailStreak += 1;
+                  else lz4FailStreak = 0;
+                }
+                return mqttPublishSlot(slot, relayOutTopic, pkt, { qos: 0 });
+              })
               .catch(() => {
                 if (localSlotInflight[slot.id] > 0) {
                   localSlotInflight[slot.id] -= 1;
                   slot.inflight = Math.max(0, slot.inflight - 1);
                 }
               });
-            batchPromises.push(p);
 
-            if (!isRetry && fecGroups > 0 && !fecContrib[seqToSend]) {
+            // Adaptive FlEC/LADR XOR Parity: 0% overhead on clean mid-transfer, active on loss or tail flight
+            if (fecActiveNow && !isRetry && fecGroups > 0 && !fecContrib[seqToSend]) {
               fecContrib[seqToSend] = 1;
               const g = seqToSend >>> 4;
               const gStart = g << 4;
@@ -4080,31 +4762,23 @@ async function sendFileUnified(file, startedAt, preReader = null) {
                   fecSent[g] = 1;
                   fecAccum.delete(g);
                   const paritySlot = pickEcfBrokerSlot(slot.id) || slot;
-                  const pEarliest = Math.max(ts, paritySlot.nextSendAt || 0);
-                  paritySlot.nextSendAt = pEarliest + RELAY_MIN_SLOT_GAP_MS;
-                  paceWaitMs = Math.max(paceWaitMs, pEarliest - ts);
                   const parityPn = paritySlot.nextPathPn >>> 0;
                   paritySlot.nextPathPn = paritySlot.nextPathPn >= 0xfffffffe ? 1 : paritySlot.nextPathPn + 1;
-                  const fp = encryptChunkWithXorNonce(salt, 0x06, gStart, Math.floor(ts), 0, txSlot, paritySlot.id, parityPn, buf)
+                  encryptChunkWithXorNonce(salt, 0x06, gStart, Math.floor(ts), 0, txSlot, paritySlot.id, parityPn, buf)
                     .then((pkt) => mqttPublishSlot(paritySlot, relayOutTopic, pkt, { qos: 0 }))
                     .catch(() => {});
-                  batchPromises.push(fp);
                 }
               }
             }
           }
 
-          if (batchPromises.length > 0) {
-            await Promise.all(batchPromises);
+          if (dispatchedThisTick > 0) {
             const progressChunks = txState.ackedCount * 0.85 + Math.min(totalChunks, txState.uniqueDispatched) * 0.15;
             scheduleSendUi(file.name, Math.min(file.size, Math.round(progressChunks * chunkSize)), file.size, startedAt);
             if (txState.cumSeq >= totalChunks - 1) break;
             if (nowMs() >= relayYieldDeadline) {
               await yieldToMain();
-              relayYieldDeadline = nowMs() + 50;
-            }
-            if (paceWaitMs > 1 && txState.cumSeq < totalChunks - 1) {
-              await sleep(Math.min(40, Math.ceil(paceWaitMs)));
+              relayYieldDeadline = nowMs() + 45;
             }
             if (pickEcfBrokerSlot(-1) && (retransmitSet.size > 0 || scanFloor <= txState.grantSeq)) {
               continue;
@@ -4118,7 +4792,7 @@ async function sendFileUnified(file, startedAt, preReader = null) {
           const t = setTimeout(() => {
             if (txState.wake === resolve) txState.wake = null;
             resolve();
-          }, 25);
+          }, 8);
           txState.wake = () => {
             clearTimeout(t);
             resolve();
@@ -4127,12 +4801,13 @@ async function sendFileUnified(file, startedAt, preReader = null) {
       }
     }
 
-    await ensureConnected(10000);
-    const endPromise = sendControlMessage({ type: "file-end", transferId }, hasOpenP2P());
-    await Promise.race([
-      Promise.allSettled([fileStartPromise, endPromise]),
-      sleep(totalChunks === 0 ? 2500 : 800)
-    ]);
+    if (totalChunks === 0) {
+      await ensureConnected(10000);
+      const endPromise = sendControlMessage({ type: "file-end", transferId }, hasOpenP2P());
+      await Promise.race([txState.donePromise, Promise.allSettled([fileStartPromise, endPromise]), sleep(300)]);
+    } else {
+      sendControlMessage({ type: "file-end", transferId }, hasOpenP2P()).catch(() => {});
+    }
     scheduleSendUi(file.name, file.size, file.size, startedAt);
   } catch (err) {
     sendControlMessage({ type: "file-abort", transferId }, hasOpenP2P()).catch(() => {});
@@ -4145,6 +4820,7 @@ async function sendFileUnified(file, startedAt, preReader = null) {
       brokerSlots[i].inflight = Math.max(0, brokerSlots[i].inflight - localSlotInflight[i]);
     }
     outgoingTransfers.delete(transferId);
+    if (outgoingBySlot.get(txSlot) === txState) outgoingBySlot.delete(txSlot);
     syncWakeLock();
   }
 }
@@ -4166,18 +4842,33 @@ function handleEncryptedRelayPacket(rawPayload) {
   const frameType = bytes[0];
 
   if (frameType === 0x01) {
-    relayCtrlChain = relayCtrlChain
-      .then(async () => {
-        const plain = await decryptControlPacket(bytes);
-        const jsonStart = plain[0] === 0x01 ? 1 : 0;
-        await handleControlJson(JSON.parse(textDecoder.decode(plain.subarray(jsonStart))), "relay");
-        drainEarlyRelayChunks();
+    // Fast-path: decrypt binary SACKs concurrently without waiting on JSON control chain
+    decryptControlPacket(bytes)
+      .then((plain) => {
+        if (plain[0] === 0x10) {
+          const sack = parseBinarySackFrame(plain);
+          if (sack) {
+            const tx = outgoingBySlot.get(sack.txSlot);
+            if (tx && typeof tx.onSack === "function") {
+              if (sack.complete && tx.resolveDone) tx.resolveDone();
+              else tx.onSack(sack);
+            }
+          }
+          return;
+        }
+        relayCtrlChain = relayCtrlChain
+          .then(async () => {
+            const jsonStart = plain[0] === 0x01 ? 1 : 0;
+            await handleControlJson(JSON.parse(textDecoder.decode(plain.subarray(jsonStart))), "relay");
+            drainEarlyRelayChunks();
+          })
+          .catch(() => {});
       })
       .catch(() => {});
     return;
   }
 
-  if (frameType >= 0x02 && frameType <= 0x06) {
+  if (frameType >= 0x02 && frameType <= 0x0b) {
     if (bytes.length < HEADER_LEN) return;
     const txSlot = bytes[1];
     const transferId = txSlot > 0 ? txSlotMap.get(txSlot) : null;
@@ -4293,7 +4984,7 @@ function applyP2PDataPacket(state, bytes) {
     return;
   }
   const body = bytes.subarray(HEADER_LEN);
-  if (frameType !== 0x03) {
+  if (frameType !== 0x03 && frameType !== 0x07 && frameType !== 0x08 && frameType !== 0x09 && frameType !== 0x0a && frameType !== 0x0b) {
     decodeBodySyncOrAsync(state, frameType, seq, sentMs32, body, "p2p");
   } else {
     state.pendingDecodes += 1;
@@ -4324,13 +5015,24 @@ function handleP2PRawPacket(bytes) {
   if (!bytes || bytes.length === 0) return;
   const frameType = bytes[0];
 
+  if (frameType === 0x10) {
+    const sack = parseBinarySackFrame(bytes);
+    if (sack) {
+      const tx = outgoingBySlot.get(sack.txSlot);
+      if (tx && typeof tx.onSack === "function") {
+        if (sack.complete && tx.resolveDone) tx.resolveDone();
+        else tx.onSack(sack);
+      }
+    }
+    return;
+  }
   if (frameType === 0x01) {
     const msg = JSON.parse(textDecoder.decode(bytes.subarray(1)));
     handleControlJson(msg, "p2p");
     return;
   }
 
-  if (frameType >= 0x02 && frameType <= 0x05) {
+  if ((frameType >= 0x02 && frameType <= 0x05) || (frameType >= 0x07 && frameType <= 0x0b)) {
     if (bytes.length < HEADER_LEN) return;
     const txSlot = bytes[1];
     const transferId = txSlot > 0 ? txSlotMap.get(txSlot) : null;
@@ -4372,6 +5074,21 @@ function decodeBodySyncOrAsync(state, frameType, seq, sentMs32, body, transport)
   } else if (frameType === 0x03) {
     return runStreamTransform(body, DecompressionStream)
       .then((c) => handleDecodedChunk(state, seq, sentMs32, c, transport));
+  } else if (frameType === 0x07) {
+    return runStreamTransform(body, DecompressionStream, "deflate-raw")
+      .then((c) => handleDecodedChunk(state, seq, sentMs32, delta16ShuffleInverse(c), transport));
+  } else if (frameType === 0x08) {
+    return runStreamTransform(body, DecompressionStream, "deflate")
+      .then((c) => handleDecodedChunk(state, seq, sentMs32, c, transport));
+  } else if (frameType === 0x09) {
+    return runStreamTransform(body, DecompressionStream, "deflate")
+      .then((c) => handleDecodedChunk(state, seq, sentMs32, delta16ShuffleInverse(c), transport));
+  } else if (frameType === 0x0a) {
+    return runStreamTransform(body, DecompressionStream, "deflate")
+      .then((c) => handleDecodedChunk(state, seq, sentMs32, delta2ShuffleInverse(c), transport));
+  } else if (frameType === 0x0b) {
+    return runStreamTransform(body, DecompressionStream, "deflate")
+      .then((c) => handleDecodedChunk(state, seq, sentMs32, shuffle4Inverse(c), transport));
   } else {
     return;
   }
@@ -4398,6 +5115,51 @@ function setRecvBit(state, seq) {
   state.bitmap[seq >>> 3] |= (1 << (seq & 7));
 }
 
+
+const OPFS_THRESHOLD_BYTES = 32 * 1024 * 1024;
+const opfsTempNames = new Set();
+
+async function initOpfsSink(state) {
+  if (!state || !state.meta || state.meta.size < OPFS_THRESHOLD_BYTES) return;
+  if (typeof navigator === "undefined" || !navigator.storage || typeof navigator.storage.getDirectory !== "function") return;
+  try {
+    const root = await navigator.storage.getDirectory();
+    const tmpName = `airshare_${state.meta.transferId}.part`;
+    const handle = await root.getFileHandle(tmpName, { create: true });
+    if (typeof handle.createWritable !== "function") return;
+    const writable = await handle.createWritable();
+    if (state.finalized) {
+      await writable.close().catch(() => {});
+      root.removeEntry(tmpName).catch(() => {});
+      return;
+    }
+    const existing = state.compactedBlobs.splice(0, state.compactedBlobs.length);
+    let chain = Promise.resolve();
+    if (existing.length > 0) {
+      chain = chain.then(() => writable.write(new Blob(existing)));
+    }
+    state.opfsRoot = root;
+    state.opfsName = tmpName;
+    state.opfsHandle = handle;
+    state.opfsWritable = writable;
+    state.opfsWriteChain = chain;
+    opfsTempNames.add(tmpName);
+  } catch {
+    state.opfsWritable = null;
+  }
+}
+
+window.addEventListener("pagehide", () => {
+  if (opfsTempNames.size > 0 && typeof navigator !== "undefined" && navigator.storage && typeof navigator.storage.getDirectory === "function") {
+    navigator.storage.getDirectory().then((root) => {
+      for (const name of opfsTempNames) {
+        root.removeEntry(name).catch(() => {});
+      }
+      opfsTempNames.clear();
+    }).catch(() => {});
+  }
+});
+
 function compactContiguousPrefix(state) {
   while (state.cumSeq - state.compactWatermark + 1 >= COMPACT_CHUNK_BATCH) {
     const end = state.compactWatermark + COMPACT_CHUNK_BATCH;
@@ -4414,7 +5176,14 @@ function compactContiguousPrefix(state) {
       }
     }
     if (slice.length > 0) {
-      state.compactedBlobs.push(new Blob(slice));
+      const batchBlob = new Blob(slice);
+      if (state.opfsWritable) {
+        state.opfsWriteChain = state.opfsWriteChain
+          .then(() => state.opfsWritable.write(batchBlob))
+          .catch(() => { state.opfsWritable = null; state.compactedBlobs.push(batchBlob); });
+      } else {
+        state.compactedBlobs.push(batchBlob);
+      }
     }
     state.compactWatermark = end;
   }
@@ -4434,27 +5203,38 @@ function emitSack(state, transport, forceRedundant = false) {
     }
   }
   const trimmedWords = sackWords.slice(0, Math.max(2, highestOffset));
+  if (state.ackDelayTimer) { clearTimeout(state.ackDelayTimer); state.ackDelayTimer = null; }
   state.lastSackAt = now;
-  const rxBudget = transport === "p2p" ? 224 : 56;
+  const rxBudget = transport === "p2p" ? 224 : 128;
   const grantWindow = Math.max(24, rxBudget - state.pendingDecodes * 2);
   const grantSeq = state.totalChunks > 0
     ? Math.min(state.totalChunks - 1, Math.max(-1, state.cumSeq) + grantWindow)
     : -1;
   const unchangedCum = state.lastEmittedCumSeq === state.cumSeq;
   state.lastEmittedCumSeq = state.cumSeq;
-  const sackSeq = (state.nextSackSeq = (state.nextSackSeq || 0) + 1);
-  sendControlMessage({
-    type: "sack",
-    transferId: state.meta.transferId,
-    sackSeq,
-    cumSeq: state.cumSeq,
-    bitmapHi: (sackWords[1] || 0) >>> 0,
-    bitmapLo: (sackWords[0] || 0) >>> 0,
-    sackWords: trimmedWords,
-    grantSeq,
-    echoTs: state.lastSenderTs || 0,
-    redundancy: Boolean(forceRedundant || unchangedCum)
-  }, transport === "p2p");
+  const sackSeq = (state.nextSackSeq = ((state.nextSackSeq || 0) + 1) & 0xffff);
+  const redundant = Boolean(forceRedundant || unchangedCum);
+  if (typeof state.meta.txSlot === "number" && state.meta.txSlot > 0) {
+    const frame = buildBinarySackFrame(
+      state.meta.txSlot, sackSeq, state.cumSeq, grantSeq,
+      state.lastSenderTs || 0, state.lastOwdDeltaMs || 0,
+      trimmedWords, false, redundant
+    );
+    sendBinarySackFrame(frame, transport === "p2p", redundant);
+  } else {
+    sendControlMessage({
+      type: "sack",
+      transferId: state.meta.transferId,
+      sackSeq,
+      cumSeq: state.cumSeq,
+      bitmapHi: (sackWords[1] || 0) >>> 0,
+      bitmapLo: (sackWords[0] || 0) >>> 0,
+      sackWords: trimmedWords,
+      grantSeq,
+      echoTs: state.lastSenderTs || 0,
+      redundancy: redundant
+    }, transport === "p2p");
+  }
 }
 
 function emitCompletedSack(transferId, totalChunks, transport) {
@@ -4475,6 +5255,7 @@ function emitCompletedSack(transferId, totalChunks, transport) {
 function finalizeIncomingTransfer(state) {
   if (!state || state.finalized) return;
   state.finalized = true;
+  if (state.ackDelayTimer) { clearTimeout(state.ackDelayTimer); state.ackDelayTimer = null; }
   completedTransfers.set(state.meta.transferId, state.totalChunks);
   if (completedTransfers.size > 32) {
     const oldest = completedTransfers.keys().next().value;
@@ -4488,12 +5269,32 @@ function finalizeIncomingTransfer(state) {
       state.chunks[i] = null;
     }
   }
-  const blob = new Blob(parts, { type: state.meta.mime || "application/octet-stream" });
   state.compactedBlobs.length = 0;
   state.chunks.length = 0;
   state.fecParity.clear();
-  parts.length = 0;
-  addFileToList(state.meta.name, state.meta.size, state.meta.mime, blob, "受信");
+  if (state.opfsWritable && state.opfsHandle) {
+    const remParts = parts.slice();
+    parts.length = 0;
+    const w = state.opfsWritable;
+    const h = state.opfsHandle;
+    const meta = state.meta;
+    state.opfsWritable = null;
+    (state.opfsWriteChain || Promise.resolve())
+      .then(async () => {
+        if (remParts.length > 0) await w.write(new Blob(remParts));
+        await w.close();
+        const diskFile = await h.getFile();
+        addFileToList(meta.name, meta.size, meta.mime, diskFile, "受信");
+      })
+      .catch(() => {
+        const fallbackBlob = new Blob(remParts, { type: meta.mime || "application/octet-stream" });
+        addFileToList(meta.name, meta.size, meta.mime, fallbackBlob, "受信");
+      });
+  } else {
+    const blob = new Blob(parts, { type: state.meta.mime || "application/octet-stream" });
+    parts.length = 0;
+    addFileToList(state.meta.name, state.meta.size, state.meta.mime, blob, "受信");
+  }
 
   incomingTransfers.delete(state.meta.transferId);
   if (typeof state.meta.txSlot === "number" && txSlotMap.get(state.meta.txSlot) === state.meta.transferId) {
@@ -4529,7 +5330,7 @@ async function handleControlJson(msg, transport) {
   }
   if (msg.type === "rtc-ready") {
     if (HAS_NATIVE_RTC && pairedPeerId && !hasOpenP2P() && myId < pairedPeerId) {
-      if (!nativePc || !nativePc.remoteDescription) {
+      if (!nativePc) {
         startNativeWebRtc(pairedPeerId, true);
       }
     }
@@ -4581,7 +5382,10 @@ async function handleControlJson(msg, transport) {
       startedAt: nowMs(),
       lastSackAt: 0,
       lastSenderTs: 0,
+      baseOwdBySlot: new Map(),
+      lastOwdDeltaMs: 0,
       sinceSack: 0,
+      ackDelayTimer: null,
       finalized: false
     };
     incomingTransfers.set(msg.transferId, state);
@@ -4591,6 +5395,17 @@ async function handleControlJson(msg, transport) {
     document.getElementById("recvProgressBox").style.display = "block";
     scheduleRecvUi(msg.name, 0, msg.size, state.startedAt);
     syncWakeLock();
+    if (totalChunks === 0) {
+      if (typeof msg.txSlot === "number" && msg.txSlot > 0) {
+        const cf = buildBinarySackFrame(msg.txSlot, 1, -1, -1, 0, 0, [], true, true);
+        sendBinarySackFrame(cf, transport === "p2p", true);
+      } else {
+        emitCompletedSack(msg.transferId, 0, transport);
+      }
+      finalizeIncomingTransfer(state);
+      return;
+    }
+    if (msg.size >= OPFS_THRESHOLD_BYTES) initOpfsSink(state).catch(() => {});
     drainEarlyP2PChunks();
     drainEarlyRelayChunks();
     return;
@@ -4689,7 +5504,19 @@ function handleDecodedFecParity(state, g, parityBuf, transport) {
 
 function handleDecodedChunk(state, seq, sentMs32, chunk, transport) {
   if (!state || state.finalized || seq >= state.totalChunks) return;
-  if (sentMs32 > 0) state.lastSenderTs = sentMs32;
+  if (sentMs32 > 0) {
+    state.lastSenderTs = sentMs32;
+    const slotKey = transport === "p2p" ? -1 : lastInboundRelaySlotId;
+    const rawOwd = (Math.floor(nowMs()) - sentMs32) | 0;
+    const prevBase = state.baseOwdBySlot.get(slotKey);
+    if (prevBase === undefined || rawOwd < prevBase) {
+      state.baseOwdBySlot.set(slotKey, rawOwd);
+      state.lastOwdDeltaMs = 0;
+    } else {
+      const diff = rawOwd - prevBase;
+      state.lastOwdDeltaMs = (diff >= 0 && diff < 30000) ? diff : 0;
+    }
+  }
   const outOfOrder = seq > state.cumSeq + 1;
 
   if (!hasRecvBit(state, seq)) {
@@ -4715,11 +5542,20 @@ function handleDecodedChunk(state, seq, sentMs32, chunk, transport) {
   }
   const sackInterval = transport === "p2p" ? SACK_INTERVAL_P2P : SACK_INTERVAL;
   if (
-    (outOfOrder && now - state.lastSackAt > 12) ||
+    (outOfOrder && now - state.lastSackAt > 10) ||
     (state.sinceSack >= sackInterval && now - state.lastSackAt > 4)
   ) {
     state.sinceSack = 0;
     emitSack(state, transport);
+  } else if (!state.ackDelayTimer && state.sinceSack > 0) {
+    // RFC 9000 / draft-ietf-quic-ack-frequency max_ack_delay (35ms): flush pending tail SACK promptly
+    state.ackDelayTimer = setTimeout(() => {
+      state.ackDelayTimer = null;
+      if (!state.finalized && state.sinceSack > 0) {
+        state.sinceSack = 0;
+        emitSack(state, transport, false);
+      }
+    }, 35);
   }
 }
 
