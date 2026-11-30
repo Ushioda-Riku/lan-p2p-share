@@ -929,10 +929,10 @@ const P2P_HIGH_WATER = 192 * 1024;
 const P2P_LOW_WATER = 16 * 1024;
 const P2P_REAL_LANE_HIGH_WATER = 160 * 1024;
 const P2P_ASSOC_HIGH_WATER = 160 * 1024;
-const SNAPSHOT_MAX_BYTES = 96 * 1024 * 1024;
+const SNAPSHOT_MAX_BYTES = 12 * 1024 * 1024;
 const RELAY_CHUNK_SIZE = 32 * 1024;
 const RELAY_MIN_SLOT_GAP_MS = 10;
-const SLAB_SIZE = 1024 * 1024;
+const SLAB_SIZE = 2 * 1024 * 1024;
 const SACK_INTERVAL = 8;
 const SACK_INTERVAL_P2P = 16;
 const COMPACT_CHUNK_BATCH = 128;
@@ -1315,10 +1315,15 @@ function lz4CompressBlock(src) {
   LZ4_HASH_TABLE.fill(-1);
   let anchor = 0;
   let sPos = 0;
+  let checkedEarly = n < 8192;
   const mflimit = n - 12;
   const matchLimit = n - 5;
 
   while (sPos <= mflimit) {
+    if (!checkedEarly && sPos >= 4096) {
+      checkedEarly = true;
+      if (oPos + (sPos - anchor) > 3932) return null;
+    }
     const seq4 = src[sPos] | (src[sPos + 1] << 8) | (src[sPos + 2] << 16) | (src[sPos + 3] << 24);
     const h = (Math.imul(seq4, 2654435761) >>> 20) & 0xfff;
     const ref = LZ4_HASH_TABLE[h];
@@ -1478,7 +1483,7 @@ async function runStreamTransform(bytes, ctor) {
   return out;
 }
 
-function prepareOutgoingPayload(chunkBytes, isP2P = false) {
+function prepareOutgoingPayload(chunkBytes, isP2P = false, skipLz4Probe = false) {
   if (isConstantChunk(chunkBytes)) {
     const sparse = new Uint8Array(5);
     sparse[0] = chunkBytes[0];
@@ -1488,7 +1493,7 @@ function prepareOutgoingPayload(chunkBytes, isP2P = false) {
   if (isP2P && isLocalLanP2P) {
     return { frameType: 0x02, body: chunkBytes };
   }
-  if (chunkBytes.length >= 512) {
+  if (!skipLz4Probe && chunkBytes.length >= 512) {
     const h = estimateShannonEntropy(chunkBytes);
     const maxH = isP2P ? 6.40 : 7.30;
     if (h < maxH) {
@@ -1932,7 +1937,7 @@ async function sendMqttOffer(kind, targetId, attemptId) {
   await cryptoInitPromise;
   if (!hasAnyMqttReady() || !myPubKeyB64 || !targetId || !attemptId) return;
   try {
-    await publishOnBestBroker(
+    await publishOnAllReadyBrokers(
       `lanp2p-v2/inbox/${targetId}`,
       JSON.stringify({ kind, from: myId, pubKey: myPubKeyB64, attemptId }),
       { qos: 1 }
@@ -1973,7 +1978,7 @@ async function handleInboxMessage(msg) {
       relayOutTopic = nextOut;
       currentAttemptId = msg.attemptId;
       await subscribeAllBrokers(relayInTopic);
-      await publishOnBestBroker(
+      await publishOnAllReadyBrokers(
         `lanp2p-v2/inbox/${msg.from}`,
         JSON.stringify({ kind: "hello-ack", from: myId, pubKey: myPubKeyB64, attemptId: msg.attemptId }),
         { qos: 1 }
@@ -2588,6 +2593,9 @@ function handleWebRtcDrop(laneKey, conn) {
   if (p2pLanes.get(laneKey) !== conn) return;
   p2pLanes.delete(laneKey);
   isDirectP2P = hasOpenP2P();
+  for (const tx of outgoingTransfers.values()) {
+    if (tx.onP2PLaneDropped) tx.onP2PLaneDropped();
+  }
   if (!pairedPeerId || isDirectP2P) return;
 
   if (isRelayReady && hasAnyMqttReady()) {
@@ -3033,6 +3041,7 @@ async function prepareSafeOutgoingFile(file) {
       parts.push(ab);
     }
     const memBlob = new Blob(parts, { type: mime });
+    parts.length = 0;
     if (memBlob.size !== file.size) {
       throw new Error("ファイルの読み込みが不完全でした。再度選択してください");
     }
@@ -3044,34 +3053,50 @@ async function prepareSafeOutgoingFile(file) {
       slice: (s, e) => memBlob.slice(s, e)
     };
   }
+  if (file.size > SNAPSHOT_MAX_BYTES) {
+    const headAb = await readBlobSliceWithRetry(file, 0, Math.min(file.size, 65536));
+    if (!headAb || headAb.byteLength === 0) {
+      throw new Error("ファイルを読み込めませんでした（「ファイル」アプリで端末にダウンロードしてから選択してください）");
+    }
+  }
   return {
     name: file.name,
     size: file.size,
     type: mime,
-    _sourceBlob: file,
+    _sourceBlob: null,
     slice: (s, e) => file.slice(s, e)
   };
 }
 
-// === 1 MB Async Slab Read-Ahead with Sequentialized Retry Cache ===
+// === 2 MB Ack-Pinned Sequential Sliding-Window Slab Reader ===
 function createSlabReader(file, chunkSize) {
   const slabChunks = Math.max(1, Math.floor(SLAB_SIZE / chunkSize));
   const slabBytes = slabChunks * chunkSize;
+  const totalSlabs = file.size > 0 ? Math.ceil(file.size / slabBytes) : 0;
   const promiseCache = new Map();
   const resolvedCache = new Map();
-  let nextPrefetchIdx = -1;
+  const MAX_AHEAD_SLABS = 5;
+  let minRetainedSlab = 0;
+  let highestQueuedSlab = -1;
+  let closed = false;
   let readChain = Promise.resolve();
+  let keepAliveTimer = null;
 
   function loadSlab(slabIdx) {
+    if (closed || slabIdx < 0 || slabIdx >= totalSlabs) return null;
     if (promiseCache.has(slabIdx)) return promiseCache.get(slabIdx);
+    if (slabIdx > highestQueuedSlab) highestQueuedSlab = slabIdx;
     const start = slabIdx * slabBytes;
-    if (start >= file.size) return null;
     const end = Math.min(file.size, start + slabBytes);
     const p = readChain
       .then(() => readBlobSliceWithRetry(file, start, end))
       .then((ab) => {
         const u8 = new Uint8Array(ab);
-        resolvedCache.set(slabIdx, u8);
+        if (!closed && slabIdx >= minRetainedSlab) {
+          resolvedCache.set(slabIdx, u8);
+        } else {
+          promiseCache.delete(slabIdx);
+        }
         return u8;
       })
       .catch((err) => {
@@ -3083,24 +3108,48 @@ function createSlabReader(file, chunkSize) {
     return p;
   }
 
-  function prefetchNext(slabIdx) {
-    if (slabIdx + 1 > nextPrefetchIdx) {
-      nextPrefetchIdx = slabIdx + 1;
-      loadSlab(nextPrefetchIdx);
+  function pumpPrefetch(anchorSlab) {
+    if (closed || totalSlabs === 0) return;
+    const from = Math.max(minRetainedSlab, anchorSlab);
+    const to = Math.min(totalSlabs - 1, from + 2, minRetainedSlab + MAX_AHEAD_SLABS);
+    for (let idx = from; idx <= to; idx++) {
+      loadSlab(idx);
     }
-    const evictBefore = Math.max(0, nextPrefetchIdx - 3);
-    for (const k of promiseCache.keys()) {
-      if (k < evictBefore && k !== slabIdx) {
-        promiseCache.delete(k);
-        resolvedCache.delete(k);
+  }
+
+  if (typeof setInterval === "function" && file.size > SNAPSHOT_MAX_BYTES && totalSlabs > 1) {
+    keepAliveTimer = setInterval(() => {
+      if (closed || highestQueuedSlab >= totalSlabs - 1) {
+        if (keepAliveTimer && typeof clearInterval === "function") {
+          clearInterval(keepAliveTimer);
+          keepAliveTimer = null;
+        }
+        return;
       }
-    }
+      const nextIdx = Math.max(minRetainedSlab, highestQueuedSlab + 1);
+      if (nextIdx < totalSlabs && nextIdx <= minRetainedSlab + MAX_AHEAD_SLABS) {
+        loadSlab(nextIdx);
+      }
+    }, 700);
   }
 
   return {
     chunkSize,
     prefetchZero() {
-      loadSlab(0);
+      pumpPrefetch(0);
+    },
+    advanceAcked(cumSeq) {
+      const newMin = cumSeq >= 0 ? Math.floor(((cumSeq + 1) * chunkSize) / slabBytes) : 0;
+      if (newMin > minRetainedSlab) {
+        minRetainedSlab = newMin;
+        for (const k of Array.from(promiseCache.keys())) {
+          if (k < minRetainedSlab) {
+            promiseCache.delete(k);
+            resolvedCache.delete(k);
+          }
+        }
+        pumpPrefetch(minRetainedSlab);
+      }
     },
     getChunkSync(seq) {
       const start = seq * chunkSize;
@@ -3108,7 +3157,7 @@ function createSlabReader(file, chunkSize) {
       const slabIdx = Math.floor(start / slabBytes);
       const slab = resolvedCache.get(slabIdx);
       if (!slab) return null;
-      prefetchNext(slabIdx);
+      pumpPrefetch(slabIdx);
       const inSlabOffset = start - slabIdx * slabBytes;
       const len = Math.min(chunkSize, file.size - start);
       return slab.subarray(inSlabOffset, inSlabOffset + len);
@@ -3120,10 +3169,26 @@ function createSlabReader(file, chunkSize) {
       if (start >= file.size) return new Uint8Array(0);
       const slabIdx = Math.floor(start / slabBytes);
       const slab = await loadSlab(slabIdx);
-      prefetchNext(slabIdx);
+      pumpPrefetch(slabIdx);
       const inSlabOffset = start - slabIdx * slabBytes;
       const len = Math.min(chunkSize, file.size - start);
       return slab.subarray(inSlabOffset, inSlabOffset + len);
+    },
+    close() {
+      closed = true;
+      if (keepAliveTimer && typeof clearInterval === "function") {
+        clearInterval(keepAliveTimer);
+        keepAliveTimer = null;
+      }
+      promiseCache.clear();
+      resolvedCache.clear();
+    },
+    _debugStats() {
+      return {
+        cachedSlabs: resolvedCache.size,
+        minRetainedSlab,
+        highestQueuedSlab
+      };
     }
   };
 }
@@ -3161,21 +3226,26 @@ function getPcBufferedAmount(pc) {
   return total;
 }
 
-function canSendP2PDataOnLane(lane) {
+function canSendP2PDataOnLane(lane, neededBytes = 0) {
   if (!isP2PLaneHealthy(lane)) return false;
   const dc = lane.dataChannel;
   if (!dc) return true;
   if (dc.readyState && dc.readyState !== "open") return false;
   const buf = typeof dc.bufferedAmount === "number" ? dc.bufferedAmount : 0;
+  const extra = neededBytes > 16400 ? neededBytes : 0;
   if (lane.peerConnection) {
-    return buf < P2P_REAL_LANE_HIGH_WATER && getPcBufferedAmount(lane.peerConnection) < P2P_ASSOC_HIGH_WATER;
+    const assocBuf = getPcBufferedAmount(lane.peerConnection);
+    return buf < P2P_REAL_LANE_HIGH_WATER &&
+      assocBuf < P2P_ASSOC_HIGH_WATER &&
+      (buf + extra) <= P2P_REAL_LANE_HIGH_WATER &&
+      (assocBuf + extra) <= P2P_ASSOC_HIGH_WATER;
   }
-  return buf < P2P_HIGH_WATER;
+  return buf < P2P_HIGH_WATER && (buf + extra) <= P2P_HIGH_WATER;
 }
 
 function trySendOnP2PLane(lane, frame, isControl = false) {
   if (!isP2PLaneHealthy(lane)) return false;
-  if (!isControl && !canSendP2PDataOnLane(lane)) return false;
+  if (!isControl && !canSendP2PDataOnLane(lane, frame.byteLength)) return false;
   const dc = lane.dataChannel;
   if (dc && typeof dc.send === "function") {
     if (dc.readyState !== "open") return false;
@@ -3285,6 +3355,10 @@ function sendFiles(files, onAfterDone) {
   if (!pairedPeerId) return;
   const fileArray = Array.from(files);
   activeSendBatches += 1;
+  if (fileArray.length > 0) {
+    document.getElementById("sendProgressBox").style.display = "block";
+    scheduleSendUi(fileArray[0].name, 0, fileArray[0].size, nowMs());
+  }
   const preparedPromise = (async () => {
     const out = [];
     for (const f of fileArray) {
@@ -3346,16 +3420,25 @@ async function processSendQueue(files) {
     const startedAt = nowMs();
     scheduleSendUi(file.name, 0, file.size, startedAt);
     await sendFileUnified(file, startedAt, curReader);
-    addFileToList(file.name, file.size, file.type, file._sourceBlob || file, "送信");
+    addFileToList(file.name, file.size, file.type, null, "送信");
   }
 
   setTimeout(() => { progressBox.style.display = "none"; }, 1400);
 }
 
 function getNegotiatedP2PChunkSize() {
+  let hasPc = false;
+  let minMaxMsg = Infinity;
   for (const conn of getOpenP2PLanes()) {
-    if (conn.peerConnection) return 16 * 1024;
+    if (conn.peerConnection) {
+      hasPc = true;
+      const maxMsg = conn.peerConnection.sctp && typeof conn.peerConnection.sctp.maxMessageSize === "number"
+        ? conn.peerConnection.sctp.maxMessageSize
+        : 16384;
+      if (maxMsg < minMaxMsg) minMaxMsg = maxMsg;
+    }
   }
+  if (hasPc) return minMaxMsg >= 65536 ? 32 * 1024 : 16 * 1024;
   return 48 * 1024;
 }
 
@@ -3425,12 +3508,28 @@ async function sendFileUnified(file, startedAt, preReader = null) {
     sentPathPn: new Uint32Array(totalChunks),
     highestAckedPathPn: new Uint32Array(brokerSlots.length),
     txCount: new Uint8Array(totalChunks),
+    p2pRetried: new Uint8Array(totalChunks),
     tailCloned: new Uint8Array(totalChunks),
+    reader: null,
+    fileStartMsg: null,
     wake: null,
     donePromise: null,
     resolveDone: null,
     rejectDone: null,
     abort(err) { if (this.rejectDone) this.rejectDone(err); },
+    onP2PLaneDropped() {
+      this.p2pRetried.fill(0);
+      if (!hasOpenP2P()) {
+        for (let s = Math.max(0, this.cumSeq + 1); s < totalChunks; s++) {
+          if (!this.acked[s] && this.dispatched[s]) retransmitSet.add(s);
+        }
+      }
+      if (this.wake) {
+        const fn = this.wake;
+        this.wake = null;
+        fn();
+      }
+    },
     onBrokerSlotDropped(droppedSlotId) {
       let moved = false;
       for (let s = Math.max(0, this.cumSeq + 1); s < totalChunks; s++) {
@@ -3449,7 +3548,11 @@ async function sendFileUnified(file, startedAt, preReader = null) {
     },
     onTransportRecovered() {
       if (totalChunks > 0 && this.cumSeq < totalChunks - 1) {
-        sendControlMessage({ type: "resume-query", transferId }, hasOpenP2P()).catch(() => {});
+        if (this.ackedCount === 0 && this.fileStartMsg) {
+          sendControlMessage(this.fileStartMsg, hasOpenP2P()).catch(() => {});
+        } else {
+          sendControlMessage({ type: "resume-query", transferId }, hasOpenP2P()).catch(() => {});
+        }
       }
       if (this.wake) {
         const fn = this.wake;
@@ -3554,6 +3657,9 @@ async function sendFileUnified(file, startedAt, preReader = null) {
         }
       }
 
+      if (this.cumSeq > prevCum && this.reader) {
+        this.reader.advanceAcked(this.cumSeq);
+      }
       if (this.cumSeq > prevCum || this.ackedCount > prevAcked) {
         this.lastP2PAckAt = now;
       }
@@ -3606,6 +3712,7 @@ async function sendFileUnified(file, startedAt, preReader = null) {
       deflateCapable: HAS_COMPRESSION_STREAMS,
       lz4Capable: true
     };
+    txState.fileStartMsg = fileStartMsg;
     let sentFileStartOnP2P = startedOnP2P;
     const fileStartPromise = sendControlMessage(fileStartMsg, startedOnP2P);
     if (startedOnP2P && isRelayReady && hasAnyMqttReady()) {
@@ -3615,12 +3722,14 @@ async function sendFileUnified(file, startedAt, preReader = null) {
 
     if (totalChunks > 0) {
       const reader = preReader && preReader.chunkSize === chunkSize ? preReader : createSlabReader(file, chunkSize);
+      txState.reader = reader;
       const fecGroups = totalChunks > 1 ? Math.ceil(totalChunks / FEC_GROUP_SIZE) : 0;
       const fecAccum = new Map();
       const fecContrib = new Uint8Array(totalChunks);
       const fecCount = new Uint8Array(fecGroups);
       const fecSent = new Uint8Array(fecGroups);
       let p2pCursor = 0;
+      let lz4FailStreak = 0;
 
       while (txState.cumSeq < totalChunks - 1) {
         if (!hasLiveTransport()) {
@@ -3630,8 +3739,21 @@ async function sendFileUnified(file, startedAt, preReader = null) {
         const loopNow = nowMs();
         if (
           hasOpenP2P() &&
+          txState.ackedCount > 0 &&
+          (loopNow - txState.lastP2PAckAt) > 1100 &&
+          (loopNow - txState.lastResumeQueryAt) > 550
+        ) {
+          txState.lastResumeQueryAt = loopNow;
+          sendControlMessage({ type: "resume-query", transferId }, true).catch(() => {});
+          if (isRelayReady && hasAnyMqttReady()) {
+            sendControlMessage({ type: "resume-query", transferId }, false).catch(() => {});
+          }
+        }
+        const p2pZombieMs = txState.ackedCount === 0 ? 1400 : 5000;
+        if (
+          hasOpenP2P() &&
           txState.uniqueDispatched > 0 &&
-          (loopNow - txState.lastP2PAckAt) > 1200 &&
+          (loopNow - txState.lastP2PAckAt) > p2pZombieMs &&
           isRelayReady &&
           hasAnyMqttReady()
         ) {
@@ -3690,22 +3812,26 @@ async function sendFileUnified(file, startedAt, preReader = null) {
           for (let s = txState.cumSeq + 1; s <= p2pScanEnd; s++) {
             if (!txState.acked[s] && txState.sentAt[s] > 0) {
               const age = loopNow - txState.sentAt[s];
-              if ((txState.highestSacked > s + 2 && age > 45) || (windowStalled && age > 160)) {
+              const rackWait = txState.p2pRetried[s] ? 900 : 380;
+              const stallWait = txState.p2pRetried[s] ? 900 : 450;
+              if ((txState.highestSacked > s + 8 && age > rackWait) || (windowStalled && age > stallWait)) {
+                txState.p2pRetried[s] = 1;
                 retransmitSet.add(s);
               }
             }
           }
+          const neededLaneBytes = chunkSize > 16384 ? chunkSize + HEADER_LEN : 0;
           let p2pYieldDeadline = nowMs() + 50;
           while (retransmitSet.size > 0 || p2pCursor <= txState.grantSeq) {
             let lane = pickLowestBufferedP2PLane();
             let waitTries = 0;
-            while (!canSendP2PDataOnLane(lane) && waitTries < 3) {
+            while (!canSendP2PDataOnLane(lane, neededLaneBytes) && waitTries < 3) {
               if (!hasOpenP2P()) break;
               waitTries += 1;
               await waitForAnyP2PLaneLow();
               lane = pickLowestBufferedP2PLane();
             }
-            if (!canSendP2PDataOnLane(lane)) break;
+            if (!canSendP2PDataOnLane(lane, neededLaneBytes)) break;
 
             let seqToSend;
             let fromRetransmit = false;
@@ -3725,8 +3851,22 @@ async function sendFileUnified(file, startedAt, preReader = null) {
               txState.uniqueDispatched += 1;
             }
             let chunkBytes = reader.getChunkSync(seqToSend);
-            if (!chunkBytes) chunkBytes = await reader.getChunk(seqToSend);
-            const { frameType, body } = prepareOutgoingPayload(chunkBytes, true);
+            if (!chunkBytes) {
+              const readStart = nowMs();
+              chunkBytes = await reader.getChunk(seqToSend);
+              const afterRead = nowMs();
+              const readSpent = afterRead - readStart;
+              if (readSpent > 10) {
+                txState.lastP2PAckAt = Math.min(afterRead, txState.lastP2PAckAt + readSpent);
+                txState.lastProgressAt = Math.min(afterRead, txState.lastProgressAt + readSpent);
+              }
+            }
+            const skipLz4P2P = lz4FailStreak >= 12 && (seqToSend & 15) !== 0;
+            const { frameType, body } = prepareOutgoingPayload(chunkBytes, true, skipLz4P2P);
+            if (!isLocalLanP2P && !skipLz4P2P && chunkBytes.length >= 512) {
+              if (frameType === 0x02) lz4FailStreak += 1;
+              else lz4FailStreak = 0;
+            }
 
             const gen = txState.txCount[seqToSend];
             const ts = nowMs();
@@ -3736,7 +3876,10 @@ async function sendFileUnified(file, startedAt, preReader = null) {
               await sleep(16);
               break;
             }
-            txState.txCount[seqToSend] = Math.min(255, gen + 1);
+            if (txState.sentSlot[seqToSend] >= 0) {
+              releaseChunkSlot(seqToSend, false);
+            }
+            txState.txCount[seqToSend] = gen < 250 ? gen + 1 : 1;
             txState.sentAt[seqToSend] = ts;
             if (!fromRetransmit) txState.lastProgressAt = ts;
 
@@ -3879,9 +4022,19 @@ async function sendFileUnified(file, startedAt, preReader = null) {
             }
 
             let chunkBytes = reader.getChunkSync(seqToSend);
-            if (!chunkBytes) chunkBytes = await reader.getChunk(seqToSend);
+            if (!chunkBytes) {
+              const readStart = nowMs();
+              chunkBytes = await reader.getChunk(seqToSend);
+              const afterRead = nowMs();
+              const readSpent = afterRead - readStart;
+              if (readSpent > 10) {
+                txState.lastP2PAckAt = Math.min(afterRead, txState.lastP2PAckAt + readSpent);
+                txState.lastProgressAt = Math.min(afterRead, txState.lastProgressAt + readSpent);
+              }
+            }
 
-            const gen = txState.txCount[seqToSend]++;
+            const gen = txState.txCount[seqToSend];
+            txState.txCount[seqToSend] = gen < 250 ? gen + 1 : 1;
             const ts = nowMs();
             const earliest = Math.max(ts, slot.nextSendAt || 0);
             slot.nextSendAt = earliest + RELAY_MIN_SLOT_GAP_MS;
@@ -3894,7 +4047,12 @@ async function sendFileUnified(file, startedAt, preReader = null) {
             slot.inflight += 1;
             localSlotInflight[slot.id] += 1;
 
-            const { frameType, body } = prepareOutgoingPayload(chunkBytes);
+            const skipLz4Relay = lz4FailStreak >= 12 && (seqToSend & 15) !== 0;
+            const { frameType, body } = prepareOutgoingPayload(chunkBytes, false, skipLz4Relay);
+            if (!skipLz4Relay && chunkBytes.length >= 512) {
+              if (frameType === 0x02) lz4FailStreak += 1;
+              else lz4FailStreak = 0;
+            }
             const p = encryptChunkWithXorNonce(salt, frameType, seqToSend, Math.floor(ts), gen, txSlot, slot.id, pn, body)
               .then((pkt) => mqttPublishSlot(slot, relayOutTopic, pkt, { qos: 0 }))
               .catch(() => {
@@ -3980,6 +4138,9 @@ async function sendFileUnified(file, startedAt, preReader = null) {
     sendControlMessage({ type: "file-abort", transferId }, hasOpenP2P()).catch(() => {});
     throw err;
   } finally {
+    if (txState.reader && typeof txState.reader.close === "function") {
+      txState.reader.close();
+    }
     for (let i = 0; i < brokerSlots.length; i++) {
       brokerSlots[i].inflight = Math.max(0, brokerSlots[i].inflight - localSlotInflight[i]);
     }
@@ -4328,6 +4489,10 @@ function finalizeIncomingTransfer(state) {
     }
   }
   const blob = new Blob(parts, { type: state.meta.mime || "application/octet-stream" });
+  state.compactedBlobs.length = 0;
+  state.chunks.length = 0;
+  state.fecParity.clear();
+  parts.length = 0;
   addFileToList(state.meta.name, state.meta.size, state.meta.mime, blob, "受信");
 
   incomingTransfers.delete(state.meta.transferId);
