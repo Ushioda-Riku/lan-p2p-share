@@ -15,8 +15,8 @@
     :root {
       --bg-light: #f3f6fc;
       --bg-dark: #070a12;
-      --card-light: rgba(255, 255, 255, 0.78);
-      --card-dark: rgba(20, 24, 36, 0.74);
+      --card-light: #ffffff;
+      --card-dark: #141926;
       --card-solid-light: #ffffff;
       --card-solid-dark: #141926;
       --header-light: rgba(243, 246, 252, 0.72);
@@ -126,32 +126,10 @@
       pointer-events: none;
     }
 
-    .ambient-bg::before,
-    .ambient-bg::after {
-      content: "";
-      position: absolute;
-      border-radius: 50%;
-      filter: blur(80px);
-      opacity: 0.45;
-      will-change: transform;
-    }
-
-    .ambient-bg::before {
-      width: min(62vw, 560px);
-      height: min(62vw, 560px);
-      top: -18%;
-      left: -10%;
-      background: radial-gradient(circle, rgba(0, 122, 255, 0.24) 0%, rgba(56, 189, 248, 0.08) 50%, transparent 72%);
-      animation: auroraFloatA 16s ease-in-out infinite alternate;
-    }
-
-    .ambient-bg::after {
-      width: min(58vw, 520px);
-      height: min(58vw, 520px);
-      bottom: -22%;
-      right: -10%;
-      background: radial-gradient(circle, rgba(99, 102, 241, 0.2) 0%, rgba(0, 180, 216, 0.08) 52%, transparent 74%);
-      animation: auroraFloatB 20s ease-in-out infinite alternate;
+    .ambient-bg {
+      background:
+        radial-gradient(circle at 12% 10%, rgba(0, 122, 255, 0.11) 0%, rgba(56, 189, 248, 0.04) 32%, transparent 58%),
+        radial-gradient(circle at 88% 88%, rgba(99, 102, 241, 0.1) 0%, rgba(0, 180, 216, 0.04) 32%, transparent 58%);
     }
 
     .dot-grid {
@@ -376,8 +354,6 @@
     /* Glassmorphic Card */
     .card {
       background: var(--card);
-      backdrop-filter: saturate(160%) blur(24px);
-      -webkit-backdrop-filter: saturate(160%) blur(24px);
       border: 1px solid var(--sep);
       box-shadow: var(--shadow), 0 1px 0 var(--highlight) inset;
       border-radius: 24px;
@@ -783,8 +759,7 @@
       font-weight: 600;
       letter-spacing: 0.02em;
       color: var(--subtext);
-      backdrop-filter: blur(12px);
-      -webkit-backdrop-filter: blur(12px);
+
     }
 
     .trust-chip svg {
@@ -1253,6 +1228,16 @@
         margin-bottom: 0;
         padding: 26px;
       }
+    }
+
+
+    body:has(#transferPanel:not(.hidden)) .sonar-ring,
+    body:has(#transferPanel:not(.hidden)) .qr-scan-line,
+    body:has(#transferPanel:not(.hidden)) .bridge-line,
+    body:has(#transferPanel:not(.hidden)) .bridge-packet,
+    body.is-transferring .orbit-ring,
+    body.is-transferring .drop-art {
+      animation-play-state: paused !important;
     }
 
     .hidden {
@@ -1771,6 +1756,7 @@ let screenWakeLock = null;
 
 async function syncWakeLock() {
   const busy = outgoingTransfers.size > 0 || incomingTransfers.size > 0;
+  if (typeof document !== 'undefined' && document.body && document.body.classList) document.body.classList.toggle('is-transferring', busy);
   if (busy) {
     if (!screenWakeLock && typeof navigator !== "undefined" && navigator.wakeLock && typeof navigator.wakeLock.request === "function") {
       try {
@@ -4823,8 +4809,7 @@ async function processSendQueue(rawFiles) {
 
   // Small/medium batch multiplexing: cap concurrency by device profile to prevent mobile OOM
   if (rawFiles.length > 1 && rawFiles.every((f) => f.size <= 1024 * 1024)) {
-    const allTiny = rawFiles.every((f) => f.size <= 256 * 1024);
-    const maxConc = Math.min((LOCAL_PROFILE.isMobile && !allTiny) ? 2 : 3, rawFiles.length);
+    const maxConc = Math.min(3, rawFiles.length);
     let cursor = 0;
     const workers = Array.from({ length: maxConc }, async () => {
       while (cursor < rawFiles.length) {
@@ -5428,7 +5413,7 @@ async function sendFileUnified(file, startedAt, preReader = null) {
           const now = nowMs();
 
           // MPNS per-path RACK + per-chunk RTO fast retransmit (prevents cwnd=inflight deadlock on lost SACKs)
-          const rackScanEnd = Math.min(totalChunks - 1, Math.max(txState.grantSeq, txState.uniqueDispatched - 1), txState.cumSeq + Math.max(256, P2P_GRANT_WINDOW));
+          const rackScanEnd = Math.min(totalChunks - 1, Math.max(txState.grantSeq, txState.uniqueDispatched - 1), txState.cumSeq + 256);
           for (let s = txState.cumSeq + 1; s <= rackScanEnd; s++) {
             if (!txState.acked[s] && txState.dispatched[s] && txState.sentAt[s] > 0) {
               const sid = txState.sentSlot[s];
@@ -5479,11 +5464,11 @@ async function sendFileUnified(file, startedAt, preReader = null) {
                 }
               }
             }
-            // RFC 8985 Tail Loss Probe (TLP): fire 1 proactive probe at PTO = 2*SRTT before full RTO
-            if (unackedTail.length > 0 && !txState.tlpSent) {
+            // RFC 8985 Tail Loss Probe (TLP): fire 1 proactive probe at PTO = 2.5*SRTT (min 140ms) only on genuine tail stall
+            if (unackedTail.length > 0 && unackedTail.length <= 4 && !txState.tlpSent) {
               const headUnacked = unackedTail[0];
               const { fastestRtt: fRttTlp } = getFastestReadyBroker();
-              const ptoMs = Math.max(55, Math.min(180, (Number.isFinite(fRttTlp) ? fRttTlp : 60) * 2.0));
+              const ptoMs = Math.max(140, Math.min(260, (Number.isFinite(fRttTlp) ? fRttTlp : 80) * 2.5));
               if (txState.sentAt[headUnacked] > 0 && (now - txState.sentAt[headUnacked]) > ptoMs) {
                 txState.tlpSent = true;
                 retransmitSet.add(headUnacked);
@@ -5615,7 +5600,7 @@ async function sendFileUnified(file, startedAt, preReader = null) {
             }
             const skipCompRelay = filePrecompressed || (lz4FailStreak >= 12 && (seqToSend & 7) !== 0);
             const peerSaveData = Boolean(peerCaps && peerCaps.saveData);
-            const preferLz4Relay = !peerSaveData && netCompHint !== "deflate" && (preferLz4Adaptive || relayEmaMbps >= 45.0);
+            const preferLz4Relay = !peerSaveData && netCompHint !== "deflate" && (preferLz4Adaptive || relayEmaMbps >= 80.0);
             const chunkLen = chunkBytes.length;
             const chunkOwned = chunkBytes.slice();
             const encStartMs = ts;
@@ -5654,13 +5639,15 @@ async function sendFileUnified(file, startedAt, preReader = null) {
                     if (frameType === 0x02) lz4FailStreak += 1;
                     else lz4FailStreak = 0;
                     // Adaptive CPU-vs-Bandwidth cost check: switch from async CompressionStream to sync LZ4 when stream cost exceeds saved wire time
-                    if (!preferLz4Relay && frameType >= 0x03 && frameType !== 0x04 && frameType !== 0x05 && relayEmaMbps > 10) {
+                    if (!preferLz4Relay && frameType >= 0x03 && frameType !== 0x04 && frameType !== 0x05 && relayEmaMbps > 25) {
                       const encMs = nowMs() - encStartMs;
-                      const savedBytes = Math.max(0, chunkLen - Math.max(0, pkt.byteLength - HEADER_LEN - 16));
+                      const compLen = Math.max(0, pkt.byteLength - HEADER_LEN - 16);
+                      const savedBytes = Math.max(0, chunkLen - compLen);
+                      const savedRatio = savedBytes / chunkLen;
                       const savedWireMs = (savedBytes * 8) / (relayEmaMbps * 1000);
-                      if (encMs > savedWireMs * 1.15) {
+                      if (savedRatio < 0.35 && encMs > savedWireMs * 1.5) {
                         compCostWinStreak += 1;
-                        if (compCostWinStreak >= 3) preferLz4Adaptive = true;
+                        if (compCostWinStreak >= 4) preferLz4Adaptive = true;
                       } else {
                         compCostWinStreak = Math.max(0, compCostWinStreak - 1);
                       }
