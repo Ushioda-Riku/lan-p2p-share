@@ -1725,6 +1725,12 @@ let connectedWaiters = [];
 
 let isDirectP2P = false;
 let isRelayReady = false;
+let peerAlive = false;
+let lastPeerSeenAt = 0;
+let lastPingSentAt = 0;
+let livenessTimer = null;
+const PEER_PING_AFTER_MS = 4500;
+const PEER_DEAD_AFTER_MS = 11000;
 let relayInTopic = "";
 let relayOutTopic = "";
 let lastInboundRelaySlotId = -1;
@@ -1773,6 +1779,12 @@ async function syncWakeLock() {
   }
 }
 
+window.addEventListener("beforeunload", () => {
+  if (pairedPeerId && hasAnyMqttReady() && !LOCAL_PROFILE.isMobile) {
+    publishOnBestBroker(`lanp2p-v2/inbox/${pairedPeerId}`, JSON.stringify({ kind: "bye", from: myId }), { qos: 0 }).catch(() => {});
+  }
+});
+
 window.addEventListener("pagehide", () => {
   for (const u of activeObjectUrls) {
     try { URL.revokeObjectURL(u); } catch {}
@@ -1817,10 +1829,13 @@ function recoverOnForegroundOrOnline() {
   wakeTransports();
   if (pairedPeerId && !hasLiveTransport()) {
     startAutoReconnect(true);
-  } else if (pairedPeerId && !hasOpenP2P() && isRelayReady && hasAnyMqttReady() && HAS_NATIVE_RTC) {
+  } else if (pairedPeerId && connState === "connected") {
+    sendControlMessage({ type: "ping", ts: Math.floor(nowMs()) }, hasOpenP2P()).catch(() => {});
+    if (!hasOpenP2P() && isRelayReady && hasAnyMqttReady() && HAS_NATIVE_RTC) {
     if (!nativePc) {
       if (myId < pairedPeerId) startNativeWebRtc(pairedPeerId, false);
       else sendControlMessage({ type: "rtc-ready" }, false).catch(() => {});
+    }
     }
   }
   syncWakeLock();
@@ -1836,6 +1851,7 @@ document.addEventListener("visibilitychange", () => {
     const pausedMs = Math.max(0, nowMs() - hiddenAtMs);
     hiddenAtMs = 0;
     if (pausedMs > 100) {
+      if (lastPeerSeenAt > 0) lastPeerSeenAt += pausedMs;
       for (const tx of outgoingTransfers.values()) {
         tx.lastProgressAt += pausedMs;
         tx.lastP2PAckAt += pausedMs;
@@ -1930,7 +1946,70 @@ function issueAttemptId() {
 }
 
 function hasLiveTransport() {
-  return hasOpenP2P() || (isRelayReady && hasAnyMqttReady());
+  return peerAlive && (hasOpenP2P() || (isRelayReady && hasAnyMqttReady()));
+}
+
+function markPeerAlive() {
+  const wasDead = !peerAlive;
+  peerAlive = true;
+  lastPeerSeenAt = nowMs();
+  if (wasDead && pairedPeerId && (connState === "reconnecting" || connState === "disconnected")) {
+    enterConnectedState(pairedPeerId, hasOpenP2P() ? "p2p" : "relay");
+  }
+}
+
+function stopLivenessMonitor() {
+  if (livenessTimer) {
+    clearInterval(livenessTimer);
+    livenessTimer = null;
+  }
+}
+
+function startLivenessMonitor() {
+  stopLivenessMonitor();
+  if (!pairedPeerId) return;
+  lastPeerSeenAt = nowMs();
+  lastPingSentAt = 0;
+  livenessTimer = setInterval(() => {
+    if (!pairedPeerId) {
+      stopLivenessMonitor();
+      return;
+    }
+    if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+    const now = nowMs();
+    const idleMs = now - lastPeerSeenAt;
+
+    // While receiving a file, if chunks stall for >= 3.5s, proactively poke sender with SACK + ping
+    if (connState === "connected" && incomingTransfers.size > 0 && idleMs >= 3500 && (now - lastPingSentAt) >= 2200) {
+      lastPingSentAt = now;
+      for (const st of incomingTransfers.values()) {
+        if (!st.finalized) emitSack(st, hasOpenP2P() ? "p2p" : "relay", true);
+      }
+      sendControlMessage({ type: "ping", ts: Math.floor(now) }, hasOpenP2P()).catch(() => {});
+    } else if (connState === "connected" && idleMs >= PEER_PING_AFTER_MS && (now - lastPingSentAt) >= 2500) {
+      lastPingSentAt = now;
+      sendControlMessage({ type: "ping", ts: Math.floor(now) }, hasOpenP2P()).catch(() => {});
+      if (hasOpenP2P() && isRelayReady && hasAnyMqttReady()) {
+        sendControlMessage({ type: "ping", ts: Math.floor(now) }, false).catch(() => {});
+      }
+    }
+
+    if (connState === "connected" && idleMs >= PEER_DEAD_AFTER_MS) {
+      peerAlive = false;
+      stopLivenessMonitor();
+  peerAlive = false;
+  lastPeerSeenAt = 0;
+  lastPingSentAt = 0;
+  isRelayReady = false;
+      for (const conn of p2pLanes.values()) {
+        try { conn.close(); } catch {}
+      }
+      p2pLanes.clear();
+      cleanupNativePc();
+      isDirectP2P = false;
+      startAutoReconnect(true);
+    }
+  }, 1500);
 }
 
 function wakeTransports() {
@@ -3273,10 +3352,11 @@ async function handleInboxMessage(msg) {
     if (msg.kind === "hello" && !isRelayReady && myPendingAttemptIds.size > 0 && activeTarget === msg.from && myId > msg.from) {
       return;
     }
-    if ((connState === "connecting" || connState === "reconnecting") && activeTarget === msg.from && currentAttemptId) {
+    if ((connState === "connecting" || connState === "reconnecting") && activeTarget === msg.from && currentAttemptId && myPendingAttemptIds.size > 0) {
       if (myId > msg.from) return;
     }
     seenAttemptIds.add(dedupKey);
+    myPendingAttemptIds.clear();
     try {
       await cryptoInitPromise;
       sharedAesKey = await deriveAesKey(msg.pubKey, msg.attemptId || '');
@@ -3298,6 +3378,8 @@ async function handleInboxMessage(msg) {
         { qos: 1 }
       );
       isRelayReady = true;
+      peerAlive = true;
+      lastPeerSeenAt = nowMs();
       enterConnectedState(msg.from, "relay");
     } catch {}
   } else if (msg.kind === "hello-ack") {
@@ -3321,6 +3403,8 @@ async function handleInboxMessage(msg) {
       relayOutTopic = nextOut;
       await subscribeAllBrokers(relayInTopic);
       isRelayReady = true;
+      peerAlive = true;
+      lastPeerSeenAt = nowMs();
       enterConnectedState(msg.from, "relay", true);
     } catch {}
   } else if (msg.kind === "busy") {
@@ -3914,6 +3998,9 @@ function handleWebRtcDrop(laneKey, conn) {
 
   if (isRelayReady && hasAnyMqttReady()) {
     updateTransferStatus();
+    lastPeerSeenAt = Math.min(lastPeerSeenAt, nowMs() - (PEER_DEAD_AFTER_MS - 4000));
+    lastPingSentAt = nowMs();
+    sendControlMessage({ type: "ping", ts: Math.floor(nowMs()) }, false).catch(() => {});
     scheduleSilentP2PRetry();
   } else {
     startAutoReconnect(false);
@@ -4032,6 +4119,7 @@ function startAutoReconnect(resetBackoff = false) {
 
   clearConnectionTimers();
   if (resetBackoff) reconnectAttempt = 0;
+  myPendingAttemptIds.clear();
   issueAttemptId();
 
   const scheduleNext = () => {
@@ -4088,6 +4176,8 @@ function enterConnectedState(remoteId, mode, fromLocalInitiator = false) {
   const wasConnectingTarget = connectingTargetId === remoteId;
   if (mode === "p2p") isDirectP2P = true;
   if (mode === "relay") isRelayReady = true;
+  peerAlive = true;
+  lastPeerSeenAt = nowMs();
   clearConnectionTimers(mode === "p2p" && !isRelayReady);
   if (isRelayReady) clearRetryHelloTimers();
 
@@ -4132,6 +4222,7 @@ function enterConnectedState(remoteId, mode, fromLocalInitiator = false) {
     }, isDirectP2P).catch(() => {});
   }
 
+  startLivenessMonitor();
   updateTransferStatus();
   updateReadyIndicator();
 
@@ -5764,6 +5855,7 @@ function handleEncryptedRelayPacket(rawPayload) {
     // Fast-path: decrypt binary SACKs concurrently without waiting on JSON control chain
     decryptControlPacket(bytes)
       .then((plain) => {
+        markPeerAlive();
         if (plain[0] === 0x10) {
           const sack = parseBinarySackFrame(plain);
           if (sack) {
@@ -5932,6 +6024,7 @@ function drainEarlyP2PChunks() {
 
 function handleP2PRawPacket(bytes) {
   if (!bytes || bytes.length === 0) return;
+  markPeerAlive();
   const frameType = bytes[0];
 
   if (frameType === 0x10) {
@@ -6236,6 +6329,14 @@ function finalizeIncomingTransfer(state) {
 }
 
 async function handleControlJson(msg, transport) {
+  markPeerAlive();
+  if (msg.type === "ping") {
+    sendControlMessage({ type: "pong", ts: msg.ts || 0 }, transport === "p2p").catch(() => {});
+    return;
+  }
+  if (msg.type === "pong") {
+    return;
+  }
   if (msg.type === "peer-caps") {
     peerCaps = msg;
     applyNegotiatedCaps(peerCaps);
@@ -6464,6 +6565,7 @@ function handleDecodedFecParity(state, g, parityBuf, transport) {
 }
 
 function handleDecodedChunk(state, seq, sentMs32, chunk, transport) {
+  markPeerAlive();
   if (!state || state.finalized || seq >= state.totalChunks) return;
   if (sentMs32 > 0) {
     state.lastSenderTs = sentMs32;
@@ -6718,6 +6820,8 @@ function setupUIEvents() {
   });
 
   reconnectBtn.addEventListener("click", () => {
+    peerAlive = false;
+    isRelayReady = false;
     wakeTransports();
     startAutoReconnect(true);
   });
