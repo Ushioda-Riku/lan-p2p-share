@@ -1986,8 +1986,8 @@ const MQTT_DROP_GRACE_MS = 2500;
 const ICE_DISCONNECT_GRACE_MS = 2500;
 let p2pOnlyMode = initialUrlParams.get("p2ponly") === "1" || (() => { try { return localStorage.getItem("airshare_p2p_only") === "1"; } catch { return false; } })();
 const PUBLIC_RELAY_MAX_BYTES = Infinity;
-const PUBLIC_RELAY_MAX_CWND = 6;
-const PUBLIC_RELAY_LEDBAT_TARGET_MS = 25;
+const PUBLIC_RELAY_MAX_CWND = 28;
+const PUBLIC_RELAY_LEDBAT_TARGET_MS = 95;
 
 const P2P_LANES = ["stripe-0"];
 let P2P_HIGH_WATER = 3 * 1024 * 1024;
@@ -6074,7 +6074,7 @@ function getMqttBufferedAmount(slot) {
 
 function getEffectiveSlotCwnd(slot) {
   const cap = isCustomBroker ? 48 : PUBLIC_RELAY_MAX_CWND;
-  const minCwnd = isCustomBroker ? 6 : 2;
+  const minCwnd = 8;
   return Math.max(minCwnd, Math.min(cap, slot.cwnd, slot.inflightLong, slot.inflightShort));
 }
 
@@ -6261,10 +6261,10 @@ async function sendFileUnified(file, startedAt, preReader = null) {
             slot.rttVar = slot.rttVar * 0.75 + rttDiff * 0.25;
             slot.ewmaRtt = slot.ewmaRtt * 0.8 + rttSample * 0.2;
             const forwardCongested = !isCustomBroker
-              ? (owdDelta > PUBLIC_RELAY_LEDBAT_TARGET_MS || rttSample > slot.minRtt * 1.45 + 30)
+              ? ((rttSample > slot.minRtt * 1.65 + 40) && (owdDelta === 0 || owdDelta > PUBLIC_RELAY_LEDBAT_TARGET_MS))
               : ((rttSample > slot.minRtt * 1.65 + 40) && (owdDelta === 0 || owdDelta > 90));
             const maxSlotCwnd = isCustomBroker ? slot.inflightLong : PUBLIC_RELAY_MAX_CWND;
-            const minSlotCwnd = isCustomBroker ? 8 : 2;
+            const minSlotCwnd = 8;
             if (forwardCongested && now - slot.lastCongestionAt > Math.max(120, slot.minRtt)) {
               slot.lastCongestionAt = now;
               slot.inflightShort = Math.max(minSlotCwnd, Math.floor(slot.cwnd * 0.75));
