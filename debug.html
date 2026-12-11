@@ -4371,19 +4371,35 @@ function startBrokerSlot(slot) {
     }
   });
 
+  client.on("disconnect", (pkt) => {
+    if (slot.client !== client) return;
+    const rc = pkt && typeof pkt.reasonCode !== "undefined" ? pkt.reasonCode : "?";
+    const rs = pkt && pkt.properties && pkt.properties.reasonString ? ` ${pkt.properties.reasonString}` : "";
+    addDiagLog("MQTT", `disc s${slot.id}/b${slot.brokerIdx} rc=${rc}${rs}`);
+  });
+
   const onDrop = () => {
     if (slot.client !== client) return;
     const wasReady = slot.ready;
-    addDiagLog("MQTT", `drop b${slot.brokerIdx} wasReady=${wasReady} streak=${slot.dropStreak}`);
     slot.ready = false;
     slot.inflight = 0;
     slot.nextSendAt = 0;
+    const aliveMs = slot.connectedAt > 0 ? (nowMs() - slot.connectedAt) : 0;
     if (wasReady) {
-      const aliveMs = slot.connectedAt > 0 ? (nowMs() - slot.connectedAt) : 0;
       slot.dropStreak = aliveMs < 5000 ? (slot.dropStreak + 1) : 1;
+      addDiagLog("MQTT", `drop s${slot.id}/b${slot.brokerIdx} v${slot.protoVer} alive=${Math.round(aliveMs)}ms streak=${slot.dropStreak}`);
     }
     for (const tx of outgoingTransfers.values()) {
       if (tx.onBrokerSlotDropped) tx.onBrokerSlotDropped(slot.id);
+    }
+    if (wasReady && slot.protoVer === 5 && aliveMs < 5000 && (!isBurstSlot || relayBurstActive) && (!brokerSuspendedForP2P || !hasOpenP2P())) {
+      addDiagLog("MQTT", `v5->v4 s${slot.id}/b${slot.brokerIdx} (${Math.round(aliveMs)}ms)`);
+      slot.protoVer = 4;
+      slot.dropStreak = 0;
+      slot.client = null;
+      try { client.end(true); } catch {}
+      startBrokerSlot(slot);
+      return;
     }
     if (!isBurstSlot && wasReady && !pairedPeerId && slot.dropStreak >= 2 && pool.length > 1 && (!brokerSuspendedForP2P || !hasOpenP2P())) {
       slot.dropStreak = 0;
@@ -4419,7 +4435,10 @@ function startBrokerSlot(slot) {
   client.on("offline", onDrop);
   client.on("close", onDrop);
 
-  client.on("error", () => {
+  client.on("error", (err) => {
+    if (slot.client === client) {
+      addDiagLog("MQTT", `err s${slot.id}/b${slot.brokerIdx} v${slot.protoVer} ${err && err.message ? err.message : String(err || "unknown")}`);
+    }
     if (!settled && slot.client === client) {
       settled = true;
       clearTimeout(failoverTimer);
