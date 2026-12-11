@@ -4554,7 +4554,18 @@ async function handleInboxMessage(msg) {
 
   if (msg.kind === "hello" || msg.kind === "reconnect") {
     const dedupKey = `${msg.kind}:${msg.from}:${msg.attemptId}`;
-    if (seenAttemptIds.has(dedupKey)) return;
+    if (seenAttemptIds.has(dedupKey)) {
+      if (pairedPeerId === msg.from && currentAttemptId === msg.attemptId && myPubKeyB64) {
+        deriveInboxTopic(msg.from, 0).then((ackTopic) =>
+          publishOnAllReadyBrokers(
+            ackTopic,
+            JSON.stringify({ kind: "hello-ack", from: myId, pubKey: myPubKeyB64, attemptId: msg.attemptId }),
+            { qos: 1 }
+          )
+        ).catch(() => {});
+      }
+      return;
+    }
     const activeTarget = connectingTargetId || pairedPeerId;
     if (pairedPeerId && pairedPeerId !== msg.from) {
       deriveInboxTopic(msg.from, 0).then((t) => publishOnBestBroker(t, JSON.stringify({ kind: "busy", from: myId }), { qos: 0 })).catch(() => {});
@@ -4587,7 +4598,7 @@ async function handleInboxMessage(msg) {
       await publishOnAllReadyBrokers(
         ackTopic,
         JSON.stringify({ kind: "hello-ack", from: myId, pubKey: myPubKeyB64, attemptId: msg.attemptId }),
-        { qos: 0 }
+        { qos: 1 }
       );
       isRelayReady = true;
       peerAlive = true;
