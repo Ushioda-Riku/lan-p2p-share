@@ -1257,42 +1257,262 @@
     }
     .header-right { display: flex; align-items: center; gap: 8px; }
     .settings-btn {
-      border: 1px solid rgba(128,128,128,0.22);
-      background: transparent;
-      color: inherit;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      height: 32px;
+      border: 1px solid var(--sep);
+      background: var(--fill);
+      color: var(--text);
       font: inherit;
       font-size: 12px;
       font-weight: 600;
-      padding: 5px 10px;
+      padding: 0 12px;
       border-radius: 999px;
       cursor: pointer;
+      transition: background 0.16s ease, border-color 0.16s ease, transform 0.14s var(--ease-spring);
     }
-    .settings-btn:hover { background: rgba(128,128,128,0.1); }
+    .settings-btn:hover { background: var(--fill-hover); }
+    .settings-btn:active { transform: scale(0.97); }
     .settings-dialog {
-      border: 1px solid rgba(128,128,128,0.24);
-      border-radius: 16px;
-      padding: 20px;
+      border: 1px solid var(--sep);
+      border-radius: 24px;
+      padding: 0;
       max-width: 440px;
-      width: calc(100vw - 32px);
-      background: var(--card, #ffffff);
-      color: var(--ink, #111827);
-      box-shadow: 0 20px 50px rgba(0,0,0,0.22);
+      width: calc(100vw - 28px);
+      max-height: min(86dvh, 660px);
+      overflow: hidden;
+      background: var(--card-solid);
+      color: var(--text);
+      box-shadow: var(--shadow), 0 24px 60px rgba(0, 0, 0, 0.28), 0 1px 0 var(--highlight) inset;
     }
-    .settings-dialog::backdrop { background: rgba(0,0,0,0.45); backdrop-filter: blur(3px); }
-    .settings-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
-    .settings-head h2 { margin: 0; font-size: 16px; }
-    .settings-group { margin-bottom: 16px; padding-bottom: 14px; border-bottom: 1px solid rgba(128,128,128,0.16); }
-    .settings-group:last-child { border-bottom: none; margin-bottom: 0; padding-bottom: 0; }
-    .settings-label { display: block; font-size: 12px; font-weight: 600; margin-bottom: 6px; opacity: 0.85; }
+    .settings-dialog[open] {
+      display: flex;
+      flex-direction: column;
+      animation: settingsDialogIn 0.22s var(--ease-spring);
+    }
+    @keyframes settingsDialogIn {
+      from { opacity: 0; transform: translateY(8px) scale(0.97); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .settings-dialog::backdrop {
+      background: rgba(7, 10, 18, 0.52);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+    }
+    .settings-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 18px 20px 14px;
+      border-bottom: 1px solid var(--sep);
+      flex-shrink: 0;
+    }
+    .settings-head h2 {
+      margin: 0;
+      font-size: 17px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--text);
+    }
+    .settings-close-btn {
+      width: 32px;
+      height: 32px;
+      border: none;
+      border-radius: 50%;
+      background: var(--fill);
+      color: var(--subtext);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 18px;
+      line-height: 1;
+      cursor: pointer;
+      transition: background 0.16s ease, color 0.16s ease, transform 0.14s var(--ease-spring);
+    }
+    .settings-close-btn:hover { background: var(--fill-hover); color: var(--text); }
+    .settings-close-btn:active { transform: scale(0.93); }
+    .settings-body {
+      padding: 16px 20px 20px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .settings-section {
+      background: var(--fill);
+      border: 1px solid var(--sep);
+      border-radius: 16px;
+      padding: 14px 16px;
+    }
+    .settings-label {
+      display: block;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text);
+      margin-bottom: 8px;
+    }
     .settings-input, .settings-textarea {
-      width: 100%; box-sizing: border-box; padding: 8px 10px; border-radius: 8px;
-      border: 1px solid rgba(128,128,128,0.28); background: transparent; color: inherit; font-size: 13px;
+      width: 100%;
+      box-sizing: border-box;
+      padding: 10px 12px;
+      border-radius: 12px;
+      border: 1px solid var(--sep);
+      background: var(--card-solid);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 14px;
+      outline: none;
+      transition: border-color 0.16s ease, box-shadow 0.16s ease;
     }
-    .settings-textarea { min-height: 62px; font-family: monospace; font-size: 11px; resize: vertical; }
-    .settings-row { display: flex; gap: 8px; align-items: center; margin-top: 8px; flex-wrap: wrap; }
-    .settings-note { font-size: 11px; opacity: 0.72; margin: 6px 0 0; line-height: 1.45; }
+    .settings-input::placeholder, .settings-textarea::placeholder { color: var(--subtext); }
+    .settings-input:focus, .settings-textarea:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.18);
+    }
+    .settings-textarea {
+      min-height: 68px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+      resize: vertical;
+      line-height: 1.45;
+    }
+    .settings-row {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      margin-top: 10px;
+      flex-wrap: wrap;
+    }
+    .settings-primary-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      height: 36px;
+      padding: 0 16px;
+      border: none;
+      border-radius: 999px;
+      background: var(--accent);
+      color: #ffffff;
+      font: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.16s ease, transform 0.14s var(--ease-spring), opacity 0.16s ease;
+    }
+    .settings-primary-btn:hover { background: var(--accent-2); }
+    .settings-primary-btn:active { transform: scale(0.97); }
+    .settings-secondary-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      height: 36px;
+      padding: 0 14px;
+      border: 1px solid var(--sep);
+      border-radius: 999px;
+      background: var(--card-solid);
+      color: var(--text);
+      font: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.16s ease, transform 0.14s var(--ease-spring);
+    }
+    .settings-secondary-btn:hover { background: var(--fill-hover); }
+    .settings-secondary-btn:active { transform: scale(0.97); }
+    .settings-toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      cursor: pointer;
+    }
+    .settings-toggle-copy { flex: 1; min-width: 0; }
+    .settings-toggle-title {
+      display: block;
+      font-size: 13.5px;
+      font-weight: 700;
+      color: var(--text);
+    }
+    .settings-note {
+      font-size: 12px;
+      color: var(--subtext);
+      margin: 6px 0 0;
+      line-height: 1.5;
+    }
+    .settings-switch {
+      position: relative;
+      display: inline-block;
+      width: 46px;
+      height: 26px;
+      flex-shrink: 0;
+    }
+    .settings-switch input {
+      opacity: 0;
+      width: 0;
+      height: 0;
+      position: absolute;
+    }
+    .settings-switch-slider {
+      position: absolute;
+      inset: 0;
+      border-radius: 999px;
+      background: rgba(120, 128, 148, 0.34);
+      transition: background 0.2s ease;
+    }
+    .settings-switch-slider::before {
+      content: "";
+      position: absolute;
+      width: 22px;
+      height: 22px;
+      left: 2px;
+      top: 2px;
+      border-radius: 50%;
+      background: #ffffff;
+      box-shadow: 0 2px 5px rgba(0, 0, 0, 0.22);
+      transition: transform 0.2s var(--ease-spring);
+    }
+    .settings-switch input:checked + .settings-switch-slider { background: var(--accent); }
+    .settings-switch input:checked + .settings-switch-slider::before { transform: translateX(20px); }
+    .settings-switch input:focus-visible + .settings-switch-slider {
+      box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.28);
+    }
+    .settings-accordion summary {
+      list-style: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      cursor: pointer;
+      font-size: 13.5px;
+      font-weight: 700;
+      color: var(--text);
+      user-select: none;
+    }
+    .settings-accordion summary::-webkit-details-marker { display: none; }
+    .settings-accordion summary::after {
+      content: "›";
+      font-size: 18px;
+      line-height: 1;
+      color: var(--subtext);
+      transition: transform 0.2s var(--ease-spring);
+    }
+    .settings-accordion[open] summary::after { transform: rotate(90deg); }
+    .settings-accordion-body { margin-top: 10px; }
     #offlineQrBox { display: flex; justify-content: center; margin-top: 10px; }
-    #offlineQrBox img, #offlineQrBox canvas { border-radius: 8px; background: #fff; padding: 6px; }
+    #offlineQrBox:empty { display: none; }
+    #offlineQrBox img, #offlineQrBox canvas {
+      border-radius: 12px;
+      background: #ffffff;
+      padding: 8px;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
+    }
+    @media (max-width: 520px) {
+      .settings-input, .settings-textarea { font-size: 16px; }
+    }
   </style>
 </head>
 <body>
@@ -1581,40 +1801,50 @@
   <dialog id="settingsDialog" class="settings-dialog" aria-labelledby="settingsTitle">
     <div class="settings-head">
       <h2 id="settingsTitle">接続設定</h2>
-      <button type="button" id="closeSettingsBtn" class="settings-btn">閉じる</button>
+      <button type="button" id="closeSettingsBtn" class="settings-close-btn" aria-label="閉じる">×</button>
     </div>
 
-    <div class="settings-group">
-      <label class="settings-label" for="customBrokerInput">独自ブローカーURL (任意)</label>
-      <input type="url" id="customBrokerInput" class="settings-input" placeholder="wss://example.com:8084/mqtt">
-      <div class="settings-row">
-        <button type="button" id="saveBrokerBtn" class="pill-btn">保存して再接続</button>
-        <button type="button" id="clearBrokerBtn" class="settings-btn">標準に戻す</button>
+    <div class="settings-body">
+      <div class="settings-section">
+        <label class="settings-toggle-row" for="p2pOnlyToggle">
+          <div class="settings-toggle-copy">
+            <span class="settings-toggle-title">P2Pのみモード</span>
+            <p class="settings-note">直接P2Pできない環境での共有ブローカー経由リレーを使いません。</p>
+          </div>
+          <span class="settings-switch">
+            <input type="checkbox" id="p2pOnlyToggle">
+            <span class="settings-switch-slider" aria-hidden="true"></span>
+          </span>
+        </label>
       </div>
-      <p class="settings-note">P2P確立後はシグナリング接続を自動切断します。独自ブローカー指定時はURLとQRに反映されます。</p>
-    </div>
 
-    <div class="settings-group">
-      <label class="settings-row" style="margin-top:0; cursor:pointer;">
-        <input type="checkbox" id="p2pOnlyToggle">
-        <span style="font-size:13px; font-weight:600;">P2Pのみモード (共有リレーを使わない)</span>
-      </label>
-      <p class="settings-note">有効にすると直接P2P接続できない環境での共有ブローカー経由リレーを無効化します。</p>
-    </div>
+      <div class="settings-section">
+        <label class="settings-label" for="customBrokerInput">独自ブローカーURL（任意）</label>
+        <input type="url" id="customBrokerInput" class="settings-input" placeholder="wss://example.com:8084/mqtt">
+        <div class="settings-row">
+          <button type="button" id="saveBrokerBtn" class="settings-primary-btn">保存して再接続</button>
+          <button type="button" id="clearBrokerBtn" class="settings-secondary-btn">標準に戻す</button>
+        </div>
+        <p class="settings-note">P2Pの安定確認後にシグナリング接続を自動切断します。指定時は共有URLとQRにも反映されます。</p>
+      </div>
 
-    <div class="settings-group">
-      <span class="settings-label">オフラインQR接続 (サーバー不要)</span>
-      <div class="settings-row">
-        <button type="button" id="offlineCreateOfferBtn" class="pill-btn">オファー作成</button>
-        <button type="button" id="offlineCopyTokenBtn" class="settings-btn hidden">コードをコピー</button>
-      </div>
-      <div id="offlineQrBox"></div>
-      <textarea id="offlineTokenOut" class="settings-textarea hidden" readonly aria-label="生成されたオフラインコード"></textarea>
-      <textarea id="offlineTokenIn" class="settings-textarea" style="margin-top:8px;" placeholder="相手のAS1.コードをここに貼り付け" aria-label="相手のオフラインコード"></textarea>
-      <div class="settings-row">
-        <button type="button" id="offlineApplyTokenBtn" class="pill-btn">相手コードを適用</button>
-      </div>
-      <p id="offlineQrStatus" class="settings-note"></p>
+      <details class="settings-section settings-accordion">
+        <summary>オフラインQR接続（サーバー不要）</summary>
+        <div class="settings-accordion-body">
+          <p class="settings-note" style="margin-top:0;">外部ブローカーを使わず、AS1.コードを交換して同一LAN内で直接P2P接続します。</p>
+          <div class="settings-row">
+            <button type="button" id="offlineCreateOfferBtn" class="settings-primary-btn">オファーを作成</button>
+            <button type="button" id="offlineCopyTokenBtn" class="settings-secondary-btn hidden">コードをコピー</button>
+          </div>
+          <div id="offlineQrBox"></div>
+          <textarea id="offlineTokenOut" class="settings-textarea hidden" style="margin-top:10px;" readonly aria-label="生成されたオフラインコード"></textarea>
+          <textarea id="offlineTokenIn" class="settings-textarea" style="margin-top:10px;" placeholder="相手の AS1. コードをここに貼り付け" aria-label="相手のオフラインコード"></textarea>
+          <div class="settings-row">
+            <button type="button" id="offlineApplyTokenBtn" class="settings-secondary-btn">相手コードを適用</button>
+          </div>
+          <p id="offlineQrStatus" class="settings-note"></p>
+        </div>
+      </details>
     </div>
   </dialog>
 
@@ -1801,10 +2031,12 @@ let nativePc = null;
 let nativePcs = [];
 let nativeMakingOffer = false;
 let nativeIgnoreOffer = false;
+let nativeAcceptNextOffer = false;
 let nativeRtcSessionId = "";
 let pendingRemoteCandidates = [];
 const earlyIceBySession = new Map();
 let localIceBatch = [];
+let sentLocalIceCandidates = [];
 let localIceFlushTimer = null;
 let nativeOfferRetryTimer = null;
 let nativeOfferRetryCount = 0;
@@ -4120,6 +4352,8 @@ function scheduleNativeOfferRetry(remoteId, delayMs = 3000) {
     nativeOfferRetryCount += 1;
     updateTransferStatus();
     if (nativeOfferRetryCount % 2 === 1) {
+      cleanupNativePc();
+      nativeAcceptNextOffer = true;
       sendControlMessage({ type: "rtc-reverse-req" }, false).catch(() => {});
     } else {
       startNativeWebRtc(remoteId, true, true);
@@ -4213,9 +4447,11 @@ function cleanupNativePc() {
     localIceFlushTimer = null;
   }
   localIceBatch = [];
+  sentLocalIceCandidates = [];
   pendingRemoteCandidates = [];
   nativeMakingOffer = false;
   nativeIgnoreOffer = false;
+  nativeAcceptNextOffer = false;
   nativeRtcSessionId = "";
   for (const [label, conn] of p2pLanes.entries()) {
     if (conn._isNativeRtc) {
@@ -4353,7 +4589,9 @@ function ensureNativePcs(remoteId, sessionId, isInitiator, count = P2P_LANES.len
       if (ev.candidate) {
         maybeSendLanProbe(ev.candidate.candidate);
         const cand = ev.candidate.toJSON ? ev.candidate.toJSON() : ev.candidate;
-        localIceBatch.push({ laneIdx, candidate: cand });
+        const item = { laneIdx, candidate: cand };
+        if (sentLocalIceCandidates.length < 32) sentLocalIceCandidates.push(item);
+        localIceBatch.push(item);
         if (localIceBatch.length >= 8) {
           flushLocalIceBatch(sessionId);
         } else if (!localIceFlushTimer) {
@@ -4528,8 +4766,13 @@ async function handleNativeRtcControl(msg) {
         return;
       }
       const collision = nativePcs.length > 0 && (nativeMakingOffer || nativePcs.some((p) => p.signalingState !== "stable"));
-      nativeIgnoreOffer = !polite && collision && nativeRtcSessionId !== msg.sessionId;
-      if (nativeIgnoreOffer) return;
+      if (nativeAcceptNextOffer) {
+        nativeAcceptNextOffer = false;
+        nativeIgnoreOffer = false;
+      } else {
+        nativeIgnoreOffer = !polite && collision && nativeRtcSessionId !== msg.sessionId;
+        if (nativeIgnoreOffer) return;
+      }
       const pcs = ensureNativePcs(remoteId, msg.sessionId, false, descs.length);
       if (pcs.length === 0) return;
       try {
@@ -4912,7 +5155,7 @@ function enterConnectedState(remoteId, mode, fromLocalInitiator = false) {
   }
   if (mode === "relay" && HAS_NATIVE_RTC && !hasOpenP2P()) {
     if (myId < remoteId) {
-      const delay = fromLocalInitiator ? 10 : 80;
+      const delay = fromLocalInitiator ? 20 : 420;
       setTimeout(() => {
         if (pairedPeerId === remoteId && isRelayReady && !hasOpenP2P() && !nativePc) {
           startNativeWebRtc(remoteId, true);
@@ -4924,7 +5167,7 @@ function enterConnectedState(remoteId, mode, fromLocalInitiator = false) {
         if (pairedPeerId === remoteId && isRelayReady && !hasOpenP2P() && !nativePc) {
           sendControlMessage({ type: "rtc-ready" }, false).catch(() => {});
         }
-      }, 220);
+      }, 300);
     }
   }
 
@@ -7140,6 +7383,25 @@ async function handleControlJson(msg, transport) {
     if (HAS_NATIVE_RTC && pairedPeerId && !hasOpenP2P() && myId < pairedPeerId) {
       if (!nativePc) {
         startNativeWebRtc(pairedPeerId, true);
+      } else if (nativePc.signalingState === "have-local-offer" && nativePc.localDescription && nativeRtcSessionId) {
+        const descs = nativePcs
+          .map((p) => p && p.localDescription ? (p.localDescription.toJSON ? p.localDescription.toJSON() : { type: p.localDescription.type, sdp: p.localDescription.sdp }) : null)
+          .filter(Boolean);
+        if (descs.length > 0) {
+          sendControlMessage({
+            type: "rtc-sdp",
+            sessionId: nativeRtcSessionId,
+            description: descs[0],
+            descriptions: descs
+          }, false).catch(() => {});
+          if (sentLocalIceCandidates.length > 0) {
+            sendControlMessage({
+              type: "rtc-ice-batch",
+              sessionId: nativeRtcSessionId,
+              candidates: sentLocalIceCandidates.slice()
+            }, false).catch(() => {});
+          }
+        }
       }
     }
     return;
@@ -7703,6 +7965,11 @@ function setupUIEvents() {
     closeSettingsBtn.addEventListener("click", () => {
       if (typeof settingsDialog.close === "function") settingsDialog.close();
       else settingsDialog.removeAttribute("open");
+    });
+    settingsDialog.addEventListener("click", (e) => {
+      if (e.target === settingsDialog && typeof settingsDialog.close === "function") {
+        settingsDialog.close();
+      }
     });
   }
   if (saveBrokerBtn && customBrokerInput) {
