@@ -1510,6 +1510,36 @@
       padding: 8px;
       box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
     }
+    .diag-summary {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11px;
+      line-height: 1.5;
+      color: var(--text);
+      background: var(--card-solid);
+      border: 1px solid var(--sep);
+      border-radius: 10px;
+      padding: 8px 10px;
+      margin-bottom: 8px;
+      word-break: break-all;
+    }
+    .diag-log-box {
+      width: 100%;
+      box-sizing: border-box;
+      min-height: 150px;
+      max-height: 240px;
+      overflow-y: auto;
+      margin: 0;
+      padding: 8px 10px;
+      border-radius: 10px;
+      border: 1px solid var(--sep);
+      background: var(--card-solid);
+      color: var(--text);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 10.5px;
+      line-height: 1.45;
+      white-space: pre-wrap;
+      word-break: break-all;
+    }
     @media (max-width: 520px) {
       .settings-input, .settings-textarea { font-size: 16px; }
     }
@@ -1845,11 +1875,67 @@
           <p id="offlineQrStatus" class="settings-note"></p>
         </div>
       </details>
+
+      <details id="diagLogAccordion" class="settings-section settings-accordion" open>
+        <summary>診断ログ（接続・送信）</summary>
+        <div class="settings-accordion-body">
+          <div id="diagStateSummary" class="diag-summary">状態取得中...</div>
+          <pre id="diagLogOutput" class="diag-log-box"></pre>
+          <div class="settings-row">
+            <button type="button" id="copyDiagLogBtn" class="settings-primary-btn">ログをコピー</button>
+            <button type="button" id="clearDiagLogBtn" class="settings-secondary-btn">クリア</button>
+            <span id="diagCopyNote" class="settings-note" style="margin:0;"></span>
+          </div>
+        </div>
+      </details>
     </div>
   </dialog>
 
 <script>
 const PEER_PREFIX = "lanp2p-share-";
+const DIAG_LOGS = [];
+const DIAG_LOG_MAX = 150;
+function formatDiagTime() {
+  const d = new Date();
+  const p2 = (n) => String(n).padStart(2, "0");
+  const p3 = (n) => String(n).padStart(3, "0");
+  return `${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}.${p3(d.getMilliseconds())}`;
+}
+function getDiagSummaryText() {
+  const ice = (typeof nativePc !== "undefined" && nativePc) ? nativePc.iceConnectionState : "none";
+  const sig = (typeof nativePc !== "undefined" && nativePc) ? nativePc.signalingState : "none";
+  const dcState = (typeof p2pLanes !== "undefined" && p2pLanes.get("stripe-0")?.dataChannel) ? p2pLanes.get("stripe-0").dataChannel.readyState : "none";
+  const mqttOk = (typeof hasAnyMqttReady === "function") ? hasAnyMqttReady() : false;
+  const bIdx = (typeof brokerSlots !== "undefined" && brokerSlots[0]) ? brokerSlots[0].brokerIdx : -1;
+  const pVer = (typeof brokerSlots !== "undefined" && brokerSlots[0]) ? brokerSlots[0].protoVer : -1;
+  const idStr = (typeof myId !== "undefined" && myId) ? myId : "-";
+  const peerStr = (typeof pairedPeerId !== "undefined" && pairedPeerId) ? pairedPeerId : ((typeof connectingTargetId !== "undefined" && connectingTargetId) ? `->${connectingTargetId}` : "-");
+  const stStr = (typeof connState !== "undefined") ? connState : "-";
+  const p2pStr = (typeof isDirectP2P !== "undefined" && isDirectP2P) ? (p2pVerified ? "open+ok" : "open") : "off";
+  const relStr = (typeof isRelayReady !== "undefined" && isRelayReady) ? "ready" : "off";
+  const susp = (typeof brokerSuspendedForP2P !== "undefined" && brokerSuspendedForP2P) ? "susp" : "act";
+  return `ID:${idStr} Peer:${peerStr} State:${stStr}\nP2P:${p2pStr}(dc:${dcState}) Relay:${relStr}\nICE:${ice}/${sig} MQTT:${mqttOk?"up":"down"}(b${bIdx}/v${pVer}/${susp}) P2Ponly:${p2pOnlyMode?"on":"off"}`;
+}
+function renderDiagLogPanel() {
+  const sumEl = typeof document !== "undefined" ? document.getElementById("diagStateSummary") : null;
+  if (sumEl) sumEl.textContent = getDiagSummaryText();
+  const outEl = typeof document !== "undefined" ? document.getElementById("diagLogOutput") : null;
+  if (outEl) {
+    outEl.textContent = DIAG_LOGS.length > 0 ? DIAG_LOGS.join("\n") : "(ログなし)";
+    outEl.scrollTop = outEl.scrollHeight;
+  }
+}
+function addDiagLog(tag, msg) {
+  const line = `[${formatDiagTime()}] [${tag}] ${msg}`;
+  DIAG_LOGS.push(line);
+  if (DIAG_LOGS.length > DIAG_LOG_MAX) DIAG_LOGS.shift();
+  const dlg = typeof document !== "undefined" ? document.getElementById("settingsDialog") : null;
+  if (dlg && dlg.open) renderDiagLogPanel();
+}
+if (typeof window !== "undefined") {
+  window.addEventListener("error", (ev) => addDiagLog("ERR", `${ev.message || "error"} @${ev.lineno || 0}`));
+  window.addEventListener("unhandledrejection", (ev) => addDiagLog("REJ", String(ev.reason && ev.reason.message ? ev.reason.message : ev.reason)));
+}
 const HEADER_LEN = 16;
 const MQTT_BROKERS = [
   "wss://broker.emqx.io:8084/mqtt",
@@ -3869,6 +3955,7 @@ function isNativeIceStable() {
 }
 
 function disconnectAllBrokers(reason = "p2p-upgraded") {
+  addDiagLog("MQTT", `disconnectAll(${reason})`);
   clearBrokerTeardownTimer();
   clearMqttDropGraceTimer();
   brokerSuspendedForP2P = (reason === "p2p-upgraded");
@@ -3966,6 +4053,7 @@ function startBrokerSlot(slot) {
     slot.ready = true;
     slot.lossStreak = 0;
     slot.connectedAt = nowMs();
+    addDiagLog("MQTT", `connected b${slot.brokerIdx} v${useV5 ? 5 : 4} (${brokerUrl.replace("wss://", "")})`);
     updateReadyIndicator();
 
     const inbox = await deriveInboxTopic(myId, 0);
@@ -4024,6 +4112,7 @@ function startBrokerSlot(slot) {
   const onDrop = () => {
     if (slot.client !== client) return;
     const wasReady = slot.ready;
+    addDiagLog("MQTT", `drop b${slot.brokerIdx} wasReady=${wasReady} streak=${slot.dropStreak}`);
     slot.ready = false;
     slot.inflight = 0;
     slot.nextSendAt = 0;
@@ -4176,6 +4265,7 @@ async function publishOnAllReadyBrokers(topic, payload, opts = { qos: 1 }) {
 async function sendMqttOffer(kind, targetId, attemptId) {
   await cryptoInitPromise;
   if (!hasAnyMqttReady() || !myPubKeyB64 || !targetId || !attemptId) return;
+  addDiagLog("SIG", `tx ${kind} -> ${targetId} (${String(attemptId).slice(0, 8)})`);
   try {
     const topic = await deriveInboxTopic(targetId, 0);
     await publishOnAllReadyBrokers(
@@ -4188,6 +4278,7 @@ async function sendMqttOffer(kind, targetId, attemptId) {
 
 async function handleInboxMessage(msg) {
   if (!msg || !msg.kind || !msg.from) return;
+  addDiagLog("SIG", `rx ${msg.kind} <- ${msg.from} (${String(msg.attemptId || "").slice(0, 8)})`);
 
   if (msg.kind === "hello" || msg.kind === "reconnect") {
     const dedupKey = `${msg.kind}:${msg.from}:${msg.attemptId}`;
@@ -4521,6 +4612,7 @@ function attachNativeDataChannel(dc, pc, remoteId, isInitiator) {
     clearMqttDropGraceTimer();
     probeLanCandidateStats(pc);
     bindDtlsFingerprintToSas(pc).catch(() => {});
+    addDiagLog("P2P", `dc.open label=${label} init=${isInitiator}`);
     enterConnectedState(remoteId, "p2p", isInitiator);
     sendControlMessage({ type: "ping", ts: Math.floor(nowMs()), verifyP2P: true }, true).catch(() => {});
     clearP2PVerifyRetryTimer();
@@ -4610,6 +4702,7 @@ function ensureNativePcs(remoteId, sessionId, isInitiator, count = P2P_LANES.len
     pc.oniceconnectionstatechange = () => {
       if (nativePcs[laneIdx] !== pc) return;
       const st = pc.iceConnectionState;
+      addDiagLog("ICE", `state=${st} sig=${pc.signalingState}`);
       if (st === "connected" || st === "completed") {
         clearIceDisconnectGraceTimer();
         if (p2pVerified && hasOpenP2P() && connState === "connected") {
@@ -4720,6 +4813,7 @@ async function startNativeWebRtc(remoteId, force = false, allowReverse = false) 
       return pc.localDescription?.toJSON ? pc.localDescription.toJSON() : { type: pc.localDescription.type, sdp: pc.localDescription.sdp };
     }));
     if (nativeRtcSessionId !== sid || descriptions.some((d) => !d)) return;
+    addDiagLog("RTC", `tx offer sid=${sid.slice(0, 8)}`);
     await sendControlMessage({
       type: "rtc-sdp",
       sessionId: sid,
@@ -4739,6 +4833,7 @@ async function handleNativeRtcControl(msg) {
     const descs = Array.isArray(msg.descriptions) && msg.descriptions.length > 0 ? msg.descriptions : [msg.description];
     const first = descs[0];
     if (!first) return;
+    addDiagLog("RTC", `rx ${first.type} sid=${String(msg.sessionId).slice(0, 8)} restart=${Boolean(msg.iceRestart)}`);
     if (!msg.iceRestart && nativePcs[0] && nativeRtcSessionId === msg.sessionId && nativePcs[0].remoteDescription && nativePcs[0].remoteDescription.type === first.type) {
       return;
     }
@@ -4948,6 +5043,7 @@ function attachWebRtcConn(conn) {
 
 function handleWebRtcDrop(laneKey, conn) {
   if (p2pLanes.get(laneKey) !== conn) return;
+  addDiagLog("P2P", `drop lane=${laneKey} relay=${isRelayReady} mqtt=${hasAnyMqttReady()}`);
   p2pLanes.delete(laneKey);
   isDirectP2P = hasOpenP2P();
   if (!isDirectP2P) {
@@ -5827,8 +5923,9 @@ function waitForAnyP2PLaneLow(neededBytes = 0) {
 }
 
 function sendFiles(files, onAfterDone) {
-  if (!pairedPeerId) return;
+  if (!pairedPeerId) { addDiagLog("TX", "blocked: no pairedPeerId"); return; }
   const fileArray = Array.from(files);
+  addDiagLog("TX", `queue ${fileArray.length} file(s): ${fileArray.map((f) => `${f.name}(${f.size}B)`).join(", ")}`);
   activeSendBatches += 1;
   if (fileArray.length > 0) {
     document.getElementById("sendProgressBox").style.display = "block";
@@ -5839,6 +5936,7 @@ function sendFiles(files, onAfterDone) {
       await processSendQueue(fileArray);
     })
     .catch((err) => {
+      addDiagLog("TX-ERR", (err && err.message) ? err.message : String(err));
       console.error(err);
       const progressBox = document.getElementById("sendProgressBox");
       progressBox.style.display = "block";
@@ -6032,6 +6130,7 @@ async function sendFileUnified(file, startedAt, preReader = null) {
   const txSlot = nextTxSlot;
   nextTxSlot = (nextTxSlot % 255) + 1;
   const startedOnP2P = hasOpenP2P();
+  addDiagLog("TX", `start ${file.name} size=${file.size} via=${startedOnP2P ? "P2P" : "RELAY"} relay=${isRelayReady} mqtt=${hasAnyMqttReady()}`);
   if (!startedOnP2P && p2pOnlyMode) {
     setConnStatus("P2Pのみモードのため、直接接続が確立するまで送信できません", true);
     throw new Error("P2P-only mode blocks relay transfer");
@@ -7341,6 +7440,7 @@ async function handleControlJson(msg, transport) {
   if (msg.type === "pong") {
     if (transport === "p2p" && hasOpenP2P() && !p2pVerified) {
       p2pVerified = true;
+      addDiagLog("P2P", `verified pong rtt=${msg.ts ? Math.max(0, Math.round(nowMs() - msg.ts)) : "?"}ms`);
       clearP2PVerifyRetryTimer();
       scheduleBrokerTeardownAfterP2P(250);
     }
@@ -7431,6 +7531,7 @@ async function handleControlJson(msg, transport) {
   }
 
   if (msg.type === "file-start") {
+    addDiagLog("RX", `file-start ${msg.name} (${msg.size}B) via=${transport}`);
     if (incomingTransfers.has(msg.transferId) || completedTransfers.has(msg.transferId)) return;
     const totalChunks = typeof msg.totalChunks === "number"
       ? msg.totalChunks
@@ -7957,8 +8058,31 @@ function setupUIEvents() {
     openSettingsBtn.addEventListener("click", () => {
       if (customBrokerInput) customBrokerInput.value = customBrokerUrl || "";
       if (p2pOnlyToggle) p2pOnlyToggle.checked = Boolean(p2pOnlyMode);
+      renderDiagLogPanel();
       if (typeof settingsDialog.showModal === "function") settingsDialog.showModal();
       else settingsDialog.setAttribute("open", "");
+    });
+  }
+  const copyDiagLogBtn = document.getElementById("copyDiagLogBtn");
+  const clearDiagLogBtn = document.getElementById("clearDiagLogBtn");
+  const diagCopyNote = document.getElementById("diagCopyNote");
+  if (copyDiagLogBtn) {
+    copyDiagLogBtn.addEventListener("click", async () => {
+      const text = getDiagSummaryText() + "\n---\n" + DIAG_LOGS.join("\n");
+      try {
+        await navigator.clipboard.writeText(text);
+        if (diagCopyNote) diagCopyNote.textContent = "コピーしました";
+      } catch {
+        const ok = legacyCopy(text);
+        if (diagCopyNote) diagCopyNote.textContent = ok ? "コピーしました" : "コピー失敗";
+      }
+      setTimeout(() => { if (diagCopyNote) diagCopyNote.textContent = ""; }, 2000);
+    });
+  }
+  if (clearDiagLogBtn) {
+    clearDiagLogBtn.addEventListener("click", () => {
+      DIAG_LOGS.length = 0;
+      renderDiagLogPanel();
     });
   }
   if (closeSettingsBtn && settingsDialog) {
