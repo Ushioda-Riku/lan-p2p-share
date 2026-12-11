@@ -1660,6 +1660,14 @@ let isCustomBroker = Boolean(customBrokerUrl);
 let ACTIVE_MQTT_BROKERS = isCustomBroker ? [customBrokerUrl] : MQTT_BROKERS.slice();
 let brokerSuspendedForP2P = false;
 let brokerTeardownTimer = null;
+let mqttDropGraceTimer = null;
+let iceDisconnectGraceTimer = null;
+let p2pVerifyRetryTimer = null;
+let p2pOpenedAt = 0;
+let p2pVerified = false;
+const P2P_STABLE_TEARDOWN_MS = 3200;
+const MQTT_DROP_GRACE_MS = 2500;
+const ICE_DISCONNECT_GRACE_MS = 2500;
 let p2pOnlyMode = initialUrlParams.get("p2ponly") === "1" || (() => { try { return localStorage.getItem("airshare_p2p_only") === "1"; } catch { return false; } })();
 const PUBLIC_RELAY_MAX_BYTES = 5 * 1024 * 1024;
 const PUBLIC_RELAY_MAX_CWND = 4;
@@ -1813,7 +1821,7 @@ function makeBrokerSlot(id, brokerIdx) {
     inflight: 0, cwnd: 14, inflightLong: 32, inflightShort: Infinity,
     probeUpRounds: 0, lastProbeAt: 0, ackedInRound: 0, lostInRound: 0,
     minRtt: 120, ewmaRtt: 120, rttVar: 30, lastCongestionAt: 0,
-    nextPathPn: 1, nextSendAt: 0, lossStreak: 0, lastRotateAt: 0, coolUntil: 0, lastRxAt: 0
+    nextPathPn: 1, nextSendAt: 0, lossStreak: 0, dropStreak: 0, connectedAt: 0, lastRotateAt: 0, coolUntil: 0, lastRxAt: 0
   };
 }
 const brokerSlots = [
@@ -2133,8 +2141,8 @@ let peerAlive = false;
 let lastPeerSeenAt = 0;
 let lastPingSentAt = 0;
 let livenessTimer = null;
-const PEER_PING_AFTER_MS = 4500;
-const PEER_DEAD_AFTER_MS = 11000;
+const PEER_PING_AFTER_MS = 4000;
+const PEER_DEAD_AFTER_MS = 22000;
 let relayInTopic = "";
 let relayOutTopic = "";
 let lastInboundRelaySlotId = -1;
@@ -2398,18 +2406,18 @@ function startLivenessMonitor() {
     }
 
     if (connState === "connected" && idleMs >= PEER_DEAD_AFTER_MS) {
-      peerAlive = false;
       stopLivenessMonitor();
-  peerAlive = false;
-  lastPeerSeenAt = 0;
-  lastPingSentAt = 0;
-  isRelayReady = false;
+      peerAlive = false;
+      lastPeerSeenAt = 0;
+      lastPingSentAt = 0;
+      isRelayReady = false;
       for (const conn of p2pLanes.values()) {
         try { conn.close(); } catch {}
       }
       p2pLanes.clear();
       cleanupNativePc();
       isDirectP2P = false;
+      ensureSignalingBrokerConnected();
       startAutoReconnect(true);
     }
   }, 1500);
@@ -3602,8 +3610,35 @@ function clearBrokerTeardownTimer() {
   }
 }
 
+function clearMqttDropGraceTimer() {
+  if (mqttDropGraceTimer) {
+    clearTimeout(mqttDropGraceTimer);
+    mqttDropGraceTimer = null;
+  }
+}
+
+function clearP2PVerifyRetryTimer() {
+  if (p2pVerifyRetryTimer) {
+    clearTimeout(p2pVerifyRetryTimer);
+    p2pVerifyRetryTimer = null;
+  }
+}
+
+function clearIceDisconnectGraceTimer() {
+  if (iceDisconnectGraceTimer) {
+    clearTimeout(iceDisconnectGraceTimer);
+    iceDisconnectGraceTimer = null;
+  }
+}
+
+function isNativeIceStable() {
+  if (nativePcs.length === 0) return hasOpenP2P();
+  return nativePcs.every((p) => p && p.iceConnectionState !== "disconnected" && p.iceConnectionState !== "failed" && p.iceConnectionState !== "closed");
+}
+
 function disconnectAllBrokers(reason = "p2p-upgraded") {
   clearBrokerTeardownTimer();
+  clearMqttDropGraceTimer();
   brokerSuspendedForP2P = (reason === "p2p-upgraded");
   for (const slot of brokerSlots) {
     const c = slot.client;
@@ -3619,15 +3654,18 @@ function disconnectAllBrokers(reason = "p2p-upgraded") {
   updateReadyIndicator();
 }
 
-function scheduleBrokerTeardownAfterP2P(delayMs = 350) {
+function scheduleBrokerTeardownAfterP2P(minDelayMs = 250) {
+  if (!p2pVerified || !hasOpenP2P() || connState !== "connected") return;
   if (brokerSuspendedForP2P && !hasAnyMqttReady()) return;
   clearBrokerTeardownTimer();
+  const elapsed = p2pOpenedAt > 0 ? Math.max(0, nowMs() - p2pOpenedAt) : 0;
+  const waitMs = Math.max(minDelayMs, P2P_STABLE_TEARDOWN_MS - elapsed);
   brokerTeardownTimer = setTimeout(() => {
     brokerTeardownTimer = null;
-    if (hasOpenP2P() && connState === "connected") {
+    if (p2pVerified && hasOpenP2P() && connState === "connected" && isNativeIceStable()) {
       disconnectAllBrokers("p2p-upgraded");
     }
-  }, delayMs);
+  }, waitMs);
 }
 
 function ensureSignalingBrokerConnected() {
@@ -3692,21 +3730,26 @@ function startBrokerSlot(slot) {
     }
     settled = true;
     clearTimeout(failoverTimer);
+    clearMqttDropGraceTimer();
     slot.ready = true;
     slot.lossStreak = 0;
+    slot.connectedAt = nowMs();
     updateReadyIndicator();
 
     const inbox = await deriveInboxTopic(myId, 0);
     const inboxPrev = await deriveInboxTopic(myId, -1);
+    const inboxNext = await deriveInboxTopic(myId, 1);
     currentInboxTopic = inbox;
     currentInboxTopics.clear();
     currentInboxTopics.add(inbox);
     currentInboxTopics.add(inboxPrev);
+    currentInboxTopics.add(inboxNext);
     try {
       const subT0 = nowMs();
       await Promise.all([
         mqttSubscribeSlot(slot, inbox, { qos: 0 }),
-        mqttSubscribeSlot(slot, inboxPrev, { qos: 0 })
+        mqttSubscribeSlot(slot, inboxPrev, { qos: 0 }),
+        mqttSubscribeSlot(slot, inboxNext, { qos: 0 })
       ]);
       const subRtt = Math.max(15, Math.min(1500, nowMs() - subT0));
       slot.minRtt = subRtt;
@@ -3719,9 +3762,14 @@ function startBrokerSlot(slot) {
         slot.ewmaRtt = slot.ewmaRtt * 0.5 + srtt * 0.5;
       }
       if (connectingTargetId && !isRelayReady && !hasOpenP2P()) {
-        sendMqttOffer("hello", connectingTargetId, currentAttemptId);
-      } else if (pairedPeerId && !isRelayReady && !hasOpenP2P() && currentAttemptId) {
-        sendMqttOffer("reconnect", pairedPeerId, currentAttemptId);
+        sendMqttOffer("hello", connectingTargetId, currentAttemptId || issueAttemptId());
+      } else if (pairedPeerId && !hasOpenP2P()) {
+        if (connState === "connected" && isRelayReady && relayInTopic && sharedAesKey) {
+          sendControlMessage({ type: "ping", ts: Math.floor(nowMs()) }, false).catch(() => {});
+        } else {
+          const freshAttemptId = issueAttemptId();
+          sendMqttOffer("reconnect", pairedPeerId, freshAttemptId);
+        }
       }
     } catch {}
   });
@@ -3743,22 +3791,44 @@ function startBrokerSlot(slot) {
 
   const onDrop = () => {
     if (slot.client !== client) return;
+    const wasReady = slot.ready;
     slot.ready = false;
     slot.inflight = 0;
     slot.nextSendAt = 0;
+    if (wasReady) {
+      const aliveMs = slot.connectedAt > 0 ? (nowMs() - slot.connectedAt) : 0;
+      slot.dropStreak = aliveMs < 5000 ? (slot.dropStreak + 1) : 1;
+    }
     for (const tx of outgoingTransfers.values()) {
       if (tx.onBrokerSlotDropped) tx.onBrokerSlotDropped(slot.id);
     }
+    if (wasReady && slot.dropStreak >= 2 && pool.length > 1 && (!brokerSuspendedForP2P || !hasOpenP2P())) {
+      slot.dropStreak = 0;
+      slot.client = null;
+      try { client.end(true); } catch {}
+      slot.brokerIdx = (nextFailoverBrokerIdx++) % pool.length;
+      startBrokerSlot(slot);
+    }
     if (!hasAnyMqttReady()) {
-      isRelayReady = false;
-      updateReadyIndicator();
-      if (pairedPeerId) {
-        if (hasOpenP2P()) {
-          updateTransferStatus();
-        } else if (connState === "connected") {
-          wakeTransports();
-          startAutoReconnect(false);
+      if (hasOpenP2P()) {
+        isRelayReady = false;
+        updateReadyIndicator();
+        updateTransferStatus();
+      } else if (pairedPeerId && connState === "connected") {
+        if (!mqttDropGraceTimer) {
+          mqttDropGraceTimer = setTimeout(() => {
+            mqttDropGraceTimer = null;
+            if (!hasAnyMqttReady() && !hasOpenP2P() && pairedPeerId && connState === "connected") {
+              isRelayReady = false;
+              updateReadyIndicator();
+              wakeTransports();
+              startAutoReconnect(false);
+            }
+          }, MQTT_DROP_GRACE_MS);
         }
+      } else {
+        isRelayReady = false;
+        updateReadyIndicator();
       }
     }
   };
@@ -3775,7 +3845,7 @@ function startBrokerSlot(slot) {
         slot.protoVer = 4;
       } else {
         slot.protoVer = 5;
-        slot.brokerIdx = (nextFailoverBrokerIdx++) % MQTT_BROKERS.length;
+        slot.brokerIdx = (nextFailoverBrokerIdx++) % pool.length;
       }
       startBrokerSlot(slot);
     }
@@ -4133,6 +4203,11 @@ function flushLocalIceBatch(sessionId) {
 }
 
 function cleanupNativePc() {
+  clearP2PVerifyRetryTimer();
+  clearIceDisconnectGraceTimer();
+  clearBrokerTeardownTimer();
+  p2pVerified = false;
+  p2pOpenedAt = 0;
   if (localIceFlushTimer) {
     clearTimeout(localIceFlushTimer);
     localIceFlushTimer = null;
@@ -4204,10 +4279,21 @@ function attachNativeDataChannel(dc, pc, remoteId, isInitiator) {
     if (sameLanDetected) isLocalLanP2P = true;
     clearSilentP2PRetry();
     clearNativeOfferRetry();
+    p2pOpenedAt = nowMs();
+    p2pVerified = false;
+    clearIceDisconnectGraceTimer();
+    clearMqttDropGraceTimer();
     probeLanCandidateStats(pc);
     bindDtlsFingerprintToSas(pc).catch(() => {});
     enterConnectedState(remoteId, "p2p", isInitiator);
-    scheduleBrokerTeardownAfterP2P(350);
+    sendControlMessage({ type: "ping", ts: Math.floor(nowMs()), verifyP2P: true }, true).catch(() => {});
+    clearP2PVerifyRetryTimer();
+    p2pVerifyRetryTimer = setTimeout(() => {
+      p2pVerifyRetryTimer = null;
+      if (!p2pVerified && hasOpenP2P() && connState === "connected") {
+        sendControlMessage({ type: "ping", ts: Math.floor(nowMs()), verifyP2P: true }, true).catch(() => {});
+      }
+    }, 700);
   };
 
   dc.onopen = onDcOpen;
@@ -4285,10 +4371,41 @@ function ensureNativePcs(remoteId, sessionId, isInitiator, count = P2P_LANES.len
 
     pc.oniceconnectionstatechange = () => {
       if (nativePcs[laneIdx] !== pc) return;
+      const st = pc.iceConnectionState;
+      if (st === "connected" || st === "completed") {
+        clearIceDisconnectGraceTimer();
+        if (p2pVerified && hasOpenP2P() && connState === "connected") {
+          scheduleBrokerTeardownAfterP2P(250);
+        }
+        return;
+      }
+      if (st === "disconnected") {
+        clearBrokerTeardownTimer();
+        if (pairedPeerId && !isOfflineQrMode) ensureSignalingBrokerConnected();
+        if (!iceDisconnectGraceTimer) {
+          iceDisconnectGraceTimer = setTimeout(async () => {
+            iceDisconnectGraceTimer = null;
+            if (nativePcs[laneIdx] !== pc) return;
+            if (pc.iceConnectionState === "disconnected") {
+              await attemptNativeIceRestart(pc, remoteId, sessionId);
+              iceDisconnectGraceTimer = setTimeout(() => {
+                iceDisconnectGraceTimer = null;
+                if (nativePcs[laneIdx] !== pc) return;
+                if (pc.iceConnectionState === "disconnected" || pc.iceConnectionState === "failed") {
+                  const lane = p2pLanes.get(P2P_LANES[laneIdx]);
+                  if (lane) handleWebRtcDrop(P2P_LANES[laneIdx], lane);
+                }
+              }, 4000);
+            }
+          }, ICE_DISCONNECT_GRACE_MS);
+        }
+        return;
+      }
       const allDead = nativePcs.length > 0 && nativePcs.every((p) => p.iceConnectionState === "failed" || p.iceConnectionState === "closed");
       if (allDead && !hasOpenP2P()) {
         cleanupNativePc();
         if (pairedPeerId) {
+          if (!isOfflineQrMode) ensureSignalingBrokerConnected();
           if (isRelayReady && hasAnyMqttReady()) {
             updateTransferStatus();
             scheduleSilentP2PRetry();
@@ -4315,6 +4432,34 @@ async function drainPendingCandidatesForLane(pc, queue) {
   while (queue.length > 0) {
     const c = queue.shift();
     try { await pc.addIceCandidate(c); } catch {}
+  }
+}
+
+async function attemptNativeIceRestart(pc, remoteId, sessionId) {
+  if (!pc || !HAS_NATIVE_RTC || !remoteId || nativeRtcSessionId !== sessionId) return;
+  try {
+    if (typeof pc.restartIce === "function") pc.restartIce();
+  } catch {}
+  if (!isRelayReady || !hasAnyMqttReady() || nativeMakingOffer) return;
+  if (myId >= remoteId) {
+    sendControlMessage({ type: "rtc-ice-restart-req", sessionId }, false).catch(() => {});
+    return;
+  }
+  try {
+    nativeMakingOffer = true;
+    const offer = await pc.createOffer({ iceRestart: true });
+    if (nativeRtcSessionId !== sessionId || !nativePcs.includes(pc)) return;
+    await pc.setLocalDescription(offer);
+    const desc = pc.localDescription?.toJSON ? pc.localDescription.toJSON() : { type: pc.localDescription.type, sdp: pc.localDescription.sdp };
+    await sendControlMessage({
+      type: "rtc-sdp",
+      sessionId,
+      iceRestart: true,
+      description: desc,
+      descriptions: [desc]
+    }, false);
+  } catch {} finally {
+    nativeMakingOffer = false;
   }
 }
 
@@ -4356,11 +4501,32 @@ async function handleNativeRtcControl(msg) {
     const descs = Array.isArray(msg.descriptions) && msg.descriptions.length > 0 ? msg.descriptions : [msg.description];
     const first = descs[0];
     if (!first) return;
-    if (nativePcs[0] && nativeRtcSessionId === msg.sessionId && nativePcs[0].remoteDescription && nativePcs[0].remoteDescription.type === first.type) {
+    if (!msg.iceRestart && nativePcs[0] && nativeRtcSessionId === msg.sessionId && nativePcs[0].remoteDescription && nativePcs[0].remoteDescription.type === first.type) {
       return;
     }
     const polite = myId > remoteId;
     if (first.type === "offer") {
+      if (msg.iceRestart && nativePcs.length === descs.length && nativeRtcSessionId === msg.sessionId) {
+        try {
+          const answers = await Promise.all(nativePcs.map(async (pc, idx) => {
+            await pc.setRemoteDescription(descs[idx]);
+            await drainPendingCandidatesForLane(pc, pendingRemoteCandidates[idx]);
+            const answer = await pc.createAnswer();
+            if (nativePcs[idx] !== pc) return null;
+            await pc.setLocalDescription(answer);
+            return pc.localDescription?.toJSON ? pc.localDescription.toJSON() : { type: pc.localDescription.type, sdp: pc.localDescription.sdp };
+          }));
+          if (nativeRtcSessionId !== msg.sessionId || answers.some((a) => !a)) return;
+          await sendControlMessage({
+            type: "rtc-sdp",
+            sessionId: msg.sessionId,
+            iceRestart: true,
+            description: answers[0],
+            descriptions: answers
+          }, false);
+        } catch {}
+        return;
+      }
       const collision = nativePcs.length > 0 && (nativeMakingOffer || nativePcs.some((p) => p.signalingState !== "stable"));
       nativeIgnoreOffer = !polite && collision && nativeRtcSessionId !== msg.sessionId;
       if (nativeIgnoreOffer) return;
@@ -4541,6 +4707,9 @@ function handleWebRtcDrop(laneKey, conn) {
   if (p2pLanes.get(laneKey) !== conn) return;
   p2pLanes.delete(laneKey);
   isDirectP2P = hasOpenP2P();
+  if (!isDirectP2P) {
+    cleanupNativePc();
+  }
   for (const tx of outgoingTransfers.values()) {
     if (tx.onP2PLaneDropped) tx.onP2PLaneDropped();
   }
@@ -4548,11 +4717,12 @@ function handleWebRtcDrop(laneKey, conn) {
 
   if (isRelayReady && hasAnyMqttReady()) {
     updateTransferStatus();
-    lastPeerSeenAt = Math.min(lastPeerSeenAt, nowMs() - (PEER_DEAD_AFTER_MS - 4000));
+    lastPeerSeenAt = Math.min(lastPeerSeenAt, nowMs() - (PEER_DEAD_AFTER_MS - 5000));
     lastPingSentAt = nowMs();
     sendControlMessage({ type: "ping", ts: Math.floor(nowMs()) }, false).catch(() => {});
     scheduleSilentP2PRetry();
   } else {
+    if (!isOfflineQrMode) ensureSignalingBrokerConnected();
     startAutoReconnect(false);
   }
 }
@@ -4848,6 +5018,7 @@ function updateTransferStatus() {
 
 function resetToConnectPanel(statusMsg = "") {
   clearConnectionTimers();
+  clearMqttDropGraceTimer();
   clearSilentP2PRetry();
   clearNativeOfferRetry();
   earlyIceBySession.clear();
@@ -6921,10 +7092,27 @@ function finalizeIncomingTransfer(state) {
 async function handleControlJson(msg, transport) {
   markPeerAlive();
   if (msg.type === "ping") {
-    sendControlMessage({ type: "pong", ts: msg.ts || 0 }, transport === "p2p").catch(() => {});
+    sendControlMessage({ type: "pong", ts: msg.ts || 0, verifyP2P: Boolean(msg.verifyP2P) }, transport === "p2p").catch(() => {});
     return;
   }
   if (msg.type === "pong") {
+    if (transport === "p2p" && hasOpenP2P() && !p2pVerified) {
+      p2pVerified = true;
+      clearP2PVerifyRetryTimer();
+      scheduleBrokerTeardownAfterP2P(250);
+    }
+    return;
+  }
+  if (msg.type === "bye") {
+    if (!msg.from || msg.from === pairedPeerId || msg.from === connectingTargetId) {
+      resetToConnectPanel("相手が接続を終了しました");
+    }
+    return;
+  }
+  if (msg.type === "rtc-ice-restart-req") {
+    if (HAS_NATIVE_RTC && pairedPeerId && nativePc && nativeRtcSessionId === msg.sessionId) {
+      attemptNativeIceRestart(nativePc, pairedPeerId, msg.sessionId);
+    }
     return;
   }
   if (msg.type === "peer-caps") {
@@ -7417,6 +7605,9 @@ function setupUIEvents() {
   });
 
   disconnectBtn.addEventListener("click", () => {
+    if (pairedPeerId && hasOpenP2P()) {
+      sendControlMessage({ type: "bye", from: myId }, true).catch(() => {});
+    }
     if (pairedPeerId && hasAnyMqttReady()) {
       deriveInboxTopic(pairedPeerId, 0).then((t) => publishOnBestBroker(t, JSON.stringify({ kind: "bye", from: myId }), { qos: 0 })).catch(() => {});
     }
