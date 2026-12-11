@@ -1925,6 +1925,27 @@ function renderDiagLogPanel() {
     outEl.scrollTop = outEl.scrollHeight;
   }
 }
+function compFrameLabel(ft) {
+  switch (ft) {
+    case 0x02: return "raw";
+    case 0x03: return "defRaw";
+    case 0x04: return "sparse";
+    case 0x05: return "lz4";
+    case 0x07: return "d1Raw";
+    case 0x08: return "deflate";
+    case 0x09: return "delta1";
+    case 0x0a: return "delta2";
+    case 0x0b: return "s4";
+    case 0x0d: return "s4d";
+    default: return `0x${ft.toString(16)}`;
+  }
+}
+function formatCompStats(rawB, wireB, counts) {
+  const pct = rawB > 0 ? ((wireB / rawB) * 100).toFixed(1) : "100.0";
+  const mb = (b) => (b / (1024 * 1024)).toFixed(2);
+  const parts = Object.entries(counts).map(([k, v]) => `${k}:${v}`).join(",");
+  return `${mb(rawB)}MB->${mb(wireB)}MB (${pct}%) {${parts}}`;
+}
 function addDiagLog(tag, msg) {
   const line = `[${formatDiagTime()}] [${tag}] ${msg}`;
   DIAG_LOGS.push(line);
@@ -4374,9 +4395,7 @@ async function publishOnAllReadyBrokers(topic, payload, opts = { qos: 1 }) {
   return new Promise((resolve, reject) => {
     let done = false;
     let remaining = ready.length;
-    const targets = topic.includes("/stream/")
-      ? ready
-      : ready.filter((s, idx, arr) => arr.findIndex((x) => x.brokerIdx === s.brokerIdx) === idx);
+    const targets = ready.filter((s, idx, arr) => arr.findIndex((x) => x.brokerIdx === s.brokerIdx) === idx);
     remaining = targets.length;
     for (const s of targets) {
       mqttPublishSlot(s, topic, payload, opts).then(
@@ -4572,6 +4591,10 @@ function scheduleNativeOfferRetry(remoteId, delayMs = 3000) {
   nativeOfferRetryTimer = setTimeout(() => {
     nativeOfferRetryTimer = null;
     if (!pairedPeerId || pairedPeerId !== remoteId || hasOpenP2P() || !isRelayReady || !hasAnyMqttReady()) return;
+    if (outgoingTransfers.size > 0 || incomingTransfers.size > 0) {
+      scheduleNativeOfferRetry(remoteId, 15000);
+      return;
+    }
     if (delayMs <= 3500 && isAnyNativeIceChecking()) {
       scheduleNativeOfferRetry(remoteId, 7500);
       return;
@@ -5220,6 +5243,7 @@ function scheduleSilentP2PRetry() {
   clearSilentP2PRetry();
   silentP2PRetryTimer = setTimeout(() => {
     if (!pairedPeerId || hasOpenP2P()) return;
+    if (outgoingTransfers.size > 0 || incomingTransfers.size > 0) return;
     if (HAS_NATIVE_RTC && isRelayReady && hasAnyMqttReady()) {
       startNativeWebRtc(pairedPeerId, true);
     } else if (peerReady && peerUnavailableCount < 2) {
@@ -6582,6 +6606,8 @@ async function sendFileUnified(file, startedAt, preReader = null) {
       const fecSent = new Uint8Array(fecGroups);
       let p2pCursor = 0;
       let lz4FailStreak = 0;
+      let txCompRawBytes = 0, txCompWireBytes = 0, txCompChunks = 0;
+      const txCompCounts = {};
       const netCompHint = getNetworkCompressionHint();
       let relayEmaMbps = netCompHint === "deflate" ? 2 : 0;
       let lastRateCheckAt = nowMs();
@@ -6980,6 +7006,15 @@ async function sendFileUnified(file, startedAt, preReader = null) {
               // Zero-copy off-main-thread Worker compress+AES-GCM encrypt + continuous publish pipeline
               encodeRelayChunkOffloaded(salt, seqToSend, Math.floor(ts), gen, txSlot, slot.id, pn, chunkOwned, skipCompRelay, preferLz4Relay)
                 .then(({ frameType, pkt }) => {
+                  const _wireLen = Math.max(0, pkt.byteLength - HEADER_LEN - 16);
+                  txCompRawBytes += chunkLen;
+                  txCompWireBytes += _wireLen;
+                  txCompChunks += 1;
+                  const _lbl = compFrameLabel(frameType);
+                  txCompCounts[_lbl] = (txCompCounts[_lbl] || 0) + 1;
+                  if (txCompChunks === 16 || txCompChunks % 120 === 0) {
+                    addDiagLog("COMP-TX", `${txCompChunks}ch ${formatCompStats(txCompRawBytes, txCompWireBytes, txCompCounts)}`);
+                  }
                   if (!skipCompRelay && chunkLen >= 512) {
                     if (frameType === 0x02) lz4FailStreak += 1;
                     else lz4FailStreak = 0;
@@ -7072,6 +7107,7 @@ async function sendFileUnified(file, startedAt, preReader = null) {
     } else {
       sendControlMessage({ type: "file-end", transferId }, hasOpenP2P()).catch(() => {});
     }
+    if (txCompChunks > 0) addDiagLog("COMP-TX", `done ${formatCompStats(txCompRawBytes, txCompWireBytes, txCompCounts)}`);
     scheduleSendUi(file.name, file.size, file.size, startedAt);
   } catch (err) {
     sendControlMessage({ type: "file-abort", transferId }, hasOpenP2P()).catch(() => {});
@@ -7327,6 +7363,20 @@ function decodeBodySyncOrAsync(state, frameType, seq, sentMs32, body, transport)
     return;
   }
   if (seq >= state.totalChunks) return;
+  if (!state.compCounts) { state.compCounts = {}; state.compWireBytes = 0; state.compRawBytes = 0; state.compChunks = 0; }
+  if (!state.chunks[seq] && !(state.bitmap[seq >>> 3] & (1 << (seq & 7)))) {
+    const _rxLbl = compFrameLabel(frameType);
+    state.compCounts[_rxLbl] = (state.compCounts[_rxLbl] || 0) + 1;
+    state.compWireBytes += body.byteLength;
+    const _estRaw = seq === state.totalChunks - 1
+      ? Math.max(0, state.meta.size - seq * (state.meta.chunkSize || RELAY_CHUNK_SIZE))
+      : (state.meta.chunkSize || RELAY_CHUNK_SIZE);
+    state.compRawBytes += _estRaw;
+    state.compChunks += 1;
+    if (state.compChunks === 16 || state.compChunks % 120 === 0) {
+      addDiagLog("COMP-RX", `${state.compChunks}ch ${formatCompStats(state.compRawBytes, state.compWireBytes, state.compCounts)}`);
+    }
+  }
   let chunk;
   if (frameType === 0x02) {
     chunk = body;
@@ -7529,6 +7579,7 @@ function emitCompletedSack(transferId, totalChunks, transport) {
 function finalizeIncomingTransfer(state) {
   if (!state || state.finalized) return;
   state.finalized = true;
+  if (state.compChunks > 0) addDiagLog("COMP-RX", `done ${formatCompStats(state.compRawBytes, state.compWireBytes, state.compCounts)}`);
   if (state.ackDelayTimer) { clearTimeout(state.ackDelayTimer); state.ackDelayTimer = null; }
   completedTransfers.set(state.meta.transferId, state.totalChunks);
   if (completedTransfers.size > 32) {
