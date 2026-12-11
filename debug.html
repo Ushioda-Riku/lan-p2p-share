@@ -4141,8 +4141,12 @@ function activateRelayBurstSlots(reason = "tx") {
           startBrokerSlot(slot);
         }
       }, idx * 55);
-    } else if (slot.ready && relayInTopic) {
-      sendControlMessage({ type: "relay-slot-ready", slotId: slot.id, brokerIdx: slot.brokerIdx }, false).catch(() => {});
+    } else if (slot.ready && relayInTopic && (!wasActive || reason === "peer")) {
+      const tNow = nowMs();
+      if (tNow - (slot.lastReadyAnnounceAt || 0) > 3000) {
+        slot.lastReadyAnnounceAt = tNow;
+        sendControlMessage({ type: "relay-slot-ready", slotId: slot.id, brokerIdx: slot.brokerIdx }, false).catch(() => {});
+      }
     }
   });
 }
@@ -7283,7 +7287,7 @@ function handleEncryptedRelayPacket(rawPayload) {
     return;
   }
 
-  if (frameType >= 0x02 && frameType <= 0x0c) {
+  if (frameType >= 0x02 && frameType <= 0x0e) {
     if (bytes.length < HEADER_LEN) return;
     const txSlot = bytes[1];
     const transferId = txSlot > 0 ? txSlotMap.get(txSlot) : null;
@@ -7874,11 +7878,11 @@ async function handleControlJson(msg, transport) {
   }
 
   if (msg.type === "file-start") {
+    if (incomingTransfers.has(msg.transferId) || completedTransfers.has(msg.transferId)) return;
     addDiagLog("RX", `file-start ${msg.name} (${msg.size}B) via=${transport}`);
     if (transport === "relay" && !hasOpenP2P()) {
       activateRelayBurstSlots("rx");
     }
-    if (incomingTransfers.has(msg.transferId) || completedTransfers.has(msg.transferId)) return;
     const totalChunks = typeof msg.totalChunks === "number"
       ? msg.totalChunks
       : (msg.size === 0 ? 0 : Math.ceil(msg.size / (msg.chunkSize || RELAY_CHUNK_SIZE)));
