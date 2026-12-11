@@ -6582,8 +6582,6 @@ async function sendFileUnified(file, startedAt, preReader = null) {
       const fecSent = new Uint8Array(fecGroups);
       let p2pCursor = 0;
       let lz4FailStreak = 0;
-      let filePrecompressed = false;
-      let magicChecked = false;
       const netCompHint = getNetworkCompressionHint();
       let relayEmaMbps = netCompHint === "deflate" ? 2 : 0;
       let lastRateCheckAt = nowMs();
@@ -6721,11 +6719,7 @@ async function sendFileUnified(file, startedAt, preReader = null) {
                 txState.lastProgressAt = Math.min(afterRead, txState.lastProgressAt + readSpent);
               }
             }
-            if (!magicChecked && seqToSend === 0) {
-              magicChecked = true;
-              filePrecompressed = isPrecompressedMagic(chunkBytes);
-            }
-            const skipLz4P2P = isLocalLanP2P || filePrecompressed || (lz4FailStreak >= 12 && (seqToSend & 15) !== 0);
+            const skipLz4P2P = isLocalLanP2P || (lz4FailStreak >= 4 && (seqToSend & 15) !== 0);
             const { frameType, body } = prepareOutgoingPayload(chunkBytes, true, skipLz4P2P);
             if (!isLocalLanP2P && !skipLz4P2P && chunkBytes.length >= 512) {
               if (frameType === 0x02) lz4FailStreak += 1;
@@ -6938,10 +6932,7 @@ async function sendFileUnified(file, startedAt, preReader = null) {
             localSlotInflight[slot.id] += 1;
             dispatchedThisTick += 1;
 
-            if (!magicChecked && seqToSend === 0) {
-              magicChecked = true;
-              filePrecompressed = isPrecompressedMagic(chunkBytes);
-            }
+
             if (ts - lastRateCheckAt >= 120) {
               const deltaAck = txState.ackedCount - lastRateAcked;
               const dtSec = Math.max(0.05, (ts - lastRateCheckAt) / 1000);
@@ -6952,7 +6943,7 @@ async function sendFileUnified(file, startedAt, preReader = null) {
               lastRateCheckAt = ts;
               lastRateAcked = txState.ackedCount;
             }
-            const skipCompRelay = filePrecompressed || (lz4FailStreak >= 12 && (seqToSend & 7) !== 0);
+            const skipCompRelay = lz4FailStreak >= 4 && (seqToSend & 7) !== 0;
             const peerSaveData = Boolean(peerCaps && peerCaps.saveData);
             const preferLz4Relay = !peerSaveData && netCompHint !== "deflate" && (preferLz4Adaptive || relayEmaMbps >= 80.0);
             const chunkLen = chunkBytes.length;
