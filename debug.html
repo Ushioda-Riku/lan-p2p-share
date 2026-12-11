@@ -1985,8 +1985,8 @@ const P2P_STABLE_TEARDOWN_MS = 3200;
 const MQTT_DROP_GRACE_MS = 2500;
 const ICE_DISCONNECT_GRACE_MS = 2500;
 let p2pOnlyMode = initialUrlParams.get("p2ponly") === "1" || (() => { try { return localStorage.getItem("airshare_p2p_only") === "1"; } catch { return false; } })();
-const PUBLIC_RELAY_MAX_BYTES = 5 * 1024 * 1024;
-const PUBLIC_RELAY_MAX_CWND = 4;
+const PUBLIC_RELAY_MAX_BYTES = Infinity;
+const PUBLIC_RELAY_MAX_CWND = 6;
 const PUBLIC_RELAY_LEDBAT_TARGET_MS = 25;
 
 const P2P_LANES = ["stripe-0"];
@@ -2118,6 +2118,7 @@ let nativePcs = [];
 let nativeMakingOffer = false;
 let nativeIgnoreOffer = false;
 let nativeAcceptNextOffer = false;
+let lastReverseOfferAt = 0;
 let nativeRtcSessionId = "";
 let pendingRemoteCandidates = [];
 const earlyIceBySession = new Map();
@@ -2135,7 +2136,7 @@ let lanProbeSentAttempt = "";
 
 function makeBrokerSlot(id, brokerIdx) {
   return {
-    id, brokerIdx, client: null, ready: false, protoVer: 5,
+    id, brokerIdx, client: null, ready: false, protoVer: 4,
     inflight: 0, cwnd: 14, inflightLong: 32, inflightShort: Infinity,
     probeUpRounds: 0, lastProbeAt: 0, ackedInRound: 0, lostInRound: 0,
     minRtt: 120, ewmaRtt: 120, rttVar: 30, lastCongestionAt: 0,
@@ -4019,7 +4020,7 @@ function startBrokerSlot(slot) {
     clean: true,
     protocolVersion: useV5 ? 5 : 4,
     connectTimeout: 4500,
-    reconnectPeriod: 2500,
+    reconnectPeriod: 1500,
     keepalive: 30
   };
   if (useV5) {
@@ -4123,7 +4124,7 @@ function startBrokerSlot(slot) {
     for (const tx of outgoingTransfers.values()) {
       if (tx.onBrokerSlotDropped) tx.onBrokerSlotDropped(slot.id);
     }
-    if (wasReady && slot.dropStreak >= 2 && pool.length > 1 && (!brokerSuspendedForP2P || !hasOpenP2P())) {
+    if (wasReady && !pairedPeerId && slot.dropStreak >= 2 && pool.length > 1 && (!brokerSuspendedForP2P || !hasOpenP2P())) {
       slot.dropStreak = 0;
       slot.client = null;
       try { client.end(true); } catch {}
@@ -4682,7 +4683,11 @@ function ensureNativePcs(remoteId, sessionId, isInitiator, count = P2P_LANES.len
         maybeSendLanProbe(ev.candidate.candidate);
         const cand = ev.candidate.toJSON ? ev.candidate.toJSON() : ev.candidate;
         const item = { laneIdx, candidate: cand };
-        if (sentLocalIceCandidates.length < 32) sentLocalIceCandidates.push(item);
+        if (sentLocalIceCandidates.length < 32) {
+          sentLocalIceCandidates.push(item);
+          const m = String(ev.candidate.candidate || "").match(/typ\s+(\w+)/);
+          if (sentLocalIceCandidates.length <= 4) addDiagLog("ICE", `local cand #${sentLocalIceCandidates.length} typ=${m ? m[1] : "?"}`);
+        }
         localIceBatch.push(item);
         if (localIceBatch.length >= 8) {
           flushLocalIceBatch(sessionId);
@@ -6135,8 +6140,8 @@ async function sendFileUnified(file, startedAt, preReader = null) {
     setConnStatus("P2Pのみモードのため、直接接続が確立するまで送信できません", true);
     throw new Error("P2P-only mode blocks relay transfer");
   }
-  if (!startedOnP2P && !isCustomBroker && file.size > PUBLIC_RELAY_MAX_BYTES) {
-    setConnStatus("共有ブローカー経由の送信は5MBまでです（オフラインQRまたは独自ブローカーをご利用ください）", true);
+  if (!startedOnP2P && !isCustomBroker && Number.isFinite(PUBLIC_RELAY_MAX_BYTES) && file.size > PUBLIC_RELAY_MAX_BYTES) {
+    setConnStatus("共有ブローカー経由の送信上限を超えました", true);
     throw new Error("Public relay size limit exceeded");
   }
   const chunkSize = startedOnP2P ? getNegotiatedP2PChunkSize() : RELAY_CHUNK_SIZE;
@@ -7475,7 +7480,10 @@ async function handleControlJson(msg, transport) {
     return;
   }
   if (msg.type === "rtc-reverse-req") {
-    if (HAS_NATIVE_RTC && pairedPeerId && !hasOpenP2P()) {
+    const now = nowMs();
+    if (HAS_NATIVE_RTC && pairedPeerId && !hasOpenP2P() && (now - lastReverseOfferAt) > 1500) {
+      lastReverseOfferAt = now;
+      addDiagLog("RTC", "rx rtc-reverse-req -> starting offer");
       startNativeWebRtc(pairedPeerId, true, true);
     }
     return;
