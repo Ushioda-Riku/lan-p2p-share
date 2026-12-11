@@ -1937,6 +1937,7 @@ function compFrameLabel(ft) {
     case 0x0a: return "delta2";
     case 0x0b: return "s4";
     case 0x0d: return "s4d";
+    case 0x0e: return "st2";
     default: return `0x${ft.toString(16)}`;
   }
 }
@@ -3361,6 +3362,98 @@ function shuffle4DeltaInverse(src) {
   return out;
 }
 
+// SubShannon v4-Air: Stereo 16-bit PCM Lossless Left/Side + Order-2 Predictor + Byte-Plane Shuffle (0x0e)
+function estimateStereoDelta2HighEntropy(bytes) {
+  const frames = bytes.length >>> 2;
+  if (frames < 32) return 8.0;
+  ENTROPY_HIST.fill(0);
+  const samples = Math.min(512, frames - 2);
+  const stride = Math.max(1, Math.floor((frames - 2) / samples));
+  let count = 0;
+  for (let f = 2; f < frames && count < samples; f += stride) {
+    const o = f << 2, o1 = (f - 1) << 2, o2 = (f - 2) << 2;
+    const l0 = bytes[o] | (bytes[o + 1] << 8);
+    const l1 = bytes[o1] | (bytes[o1 + 1] << 8);
+    const l2 = bytes[o2] | (bytes[o2 + 1] << 8);
+    const r0 = bytes[o + 2] | (bytes[o + 3] << 8);
+    const r1 = bytes[o1 + 2] | (bytes[o1 + 3] << 8);
+    const r2 = bytes[o2 + 2] | (bytes[o2 + 3] << 8);
+    const resL = (l0 - ((2 * l1 - l2) & 0xffff)) & 0xffff;
+    const s0 = (l0 - r0) & 0xffff;
+    const s1 = (l1 - r1) & 0xffff;
+    const s2 = (l2 - r2) & 0xffff;
+    const resS = (s0 - ((2 * s1 - s2) & 0xffff)) & 0xffff;
+    ENTROPY_HIST[(resL >>> 8) & 0xff] += 1;
+    ENTROPY_HIST[(resS >>> 8) & 0xff] += 1;
+    count += 2;
+  }
+  if (count === 0) return 8.0;
+  let h = 0;
+  const inv = 1 / count;
+  for (let i = 0; i < 256; i++) {
+    const c = ENTROPY_HIST[i];
+    if (c > 0) { const p = c * inv; h -= p * Math.log2(p); }
+  }
+  return h;
+}
+
+function stereoDelta2ShuffleForward(src) {
+  const len = src.length;
+  const frames = len >>> 2;
+  if (frames === 0) return src;
+  const out = new Uint8Array(len);
+  const p1 = frames, p2 = frames * 2, p3 = frames * 3;
+  let prevL1 = 0, prevL2 = 0, prevS1 = 0, prevS2 = 0;
+  for (let f = 0; f < frames; f++) {
+    const o = f << 2;
+    const l = src[o] | (src[o + 1] << 8);
+    const r = src[o + 2] | (src[o + 3] << 8);
+    const s = (l - r) & 0xffff;
+    const predL = f >= 2 ? ((2 * prevL1 - prevL2) & 0xffff) : prevL1;
+    const predS = f >= 2 ? ((2 * prevS1 - prevS2) & 0xffff) : prevS1;
+    const resL = (l - predL) & 0xffff;
+    const resS = (s - predS) & 0xffff;
+    out[f] = (resL >>> 8) & 0xff;
+    out[p1 + f] = (resS >>> 8) & 0xff;
+    out[p2 + f] = resL & 0xff;
+    out[p3 + f] = resS & 0xff;
+    prevL2 = prevL1; prevL1 = l;
+    prevS2 = prevS1; prevS1 = s;
+  }
+  const rem = frames << 2;
+  for (let i = rem; i < len; i++) out[i] = src[i];
+  return out;
+}
+
+function stereoDelta2ShuffleInverse(src) {
+  const len = src.length;
+  const frames = len >>> 2;
+  if (frames === 0) return src;
+  const out = new Uint8Array(len);
+  const p1 = frames, p2 = frames * 2, p3 = frames * 3;
+  let prevL1 = 0, prevL2 = 0, prevS1 = 0, prevS2 = 0;
+  for (let f = 0; f < frames; f++) {
+    const resL = (src[f] << 8) | src[p2 + f];
+    const resS = (src[p1 + f] << 8) | src[p3 + f];
+    const predL = f >= 2 ? ((2 * prevL1 - prevL2) & 0xffff) : prevL1;
+    const predS = f >= 2 ? ((2 * prevS1 - prevS2) & 0xffff) : prevS1;
+    const l = (resL + predL) & 0xffff;
+    const s = (resS + predS) & 0xffff;
+    const r = (l - s) & 0xffff;
+    const o = f << 2;
+    out[o] = l & 0xff;
+    out[o + 1] = (l >>> 8) & 0xff;
+    out[o + 2] = r & 0xff;
+    out[o + 3] = (r >>> 8) & 0xff;
+    prevL2 = prevL1; prevL1 = l;
+    prevS2 = prevS1; prevS1 = s;
+  }
+  const rem = frames << 2;
+  for (let i = rem; i < len; i++) out[i] = src[i];
+  return out;
+}
+
+
 // SubShannon v4-Air: Single-Decision Multi-Probe Structure Detector (avoids raw-deflate short-circuiting PCM16/Float32)
 function probeSubShannonStructure(bytes) {
   const h0 = estimateShannonEntropy(bytes);
@@ -3394,7 +3487,11 @@ function probeSubShannonStructure(bytes) {
       hS4D = h;
     }
   }
+  const hSt2 = estimateStereoDelta2HighEntropy(bytes);
   // Select the lowest-entropy structural transform BEFORE calling CompressionStream
+  if (hSt2 < 6.4 && hSt2 < hD2 - 0.10 && hSt2 < hD1 - 0.10 && hSt2 < h0 - 0.35) {
+    return { mode: "stereo2", h0, hSt2 };
+  }
   if (hD2 < 5.5 && hD2 < hD1 - 0.12 && hD2 < h0 - 0.4) {
     return { mode: "delta2", h0, hD2 };
   }
@@ -3430,7 +3527,12 @@ async function prepareOutgoingPayloadAsync(chunkBytes, isP2P = false, skipProbe 
       const ftDef = useZlib ? 0x08 : 0x03;
       const ftDeltaDef = useZlib ? 0x09 : 0x07;
       const probe = probeSubShannonStructure(chunkBytes);
-      if (probe.mode === "delta2" && useZlib) {
+      if (probe.mode === "stereo2" && useZlib) {
+        try {
+          const def = await runStreamTransform(stereoDelta2ShuffleForward(chunkBytes), CompressionStream, fmt);
+          if (def.length < Math.floor(chunkBytes.length * 0.92)) return { frameType: 0x0e, body: def };
+        } catch {}
+      } else if (probe.mode === "delta2" && useZlib) {
         try {
           const def = await runStreamTransform(delta2ShuffleForward(chunkBytes), CompressionStream, fmt);
           if (def.length < Math.floor(chunkBytes.length * 0.90)) return { frameType: 0x0a, body: def };
@@ -3524,6 +3626,9 @@ ${shuffle4Forward.toString()}
 ${shuffle4Inverse.toString()}
 ${shuffle4DeltaForward.toString()}
 ${shuffle4DeltaInverse.toString()}
+${estimateStereoDelta2HighEntropy.toString()}
+${stereoDelta2ShuffleForward.toString()}
+${stereoDelta2ShuffleInverse.toString()}
 ${probeSubShannonStructure.toString()}
 ${lz4CompressBlock.toString()}
 ${lz4DecompressBlock.toString()}
@@ -3553,7 +3658,12 @@ self.onmessage = async (ev) => {
           const useZlib = HAS_DEFLATE_ZLIB;
           const fmt = useZlib ? "deflate" : "deflate-raw";
           const probe = probeSubShannonStructure(chunkBytes);
-          if (probe.mode === "delta2" && useZlib) {
+          if (probe.mode === "stereo2" && useZlib) {
+            try {
+              const def = await runStreamTransform(stereoDelta2ShuffleForward(chunkBytes), CompressionStream, fmt);
+              if (def.length < Math.floor(chunkBytes.length * 0.92)) { frameType = 0x0e; body = def; }
+            } catch {}
+          } else if (probe.mode === "delta2" && useZlib) {
             try {
               const def = await runStreamTransform(delta2ShuffleForward(chunkBytes), CompressionStream, fmt);
               if (def.length < Math.floor(chunkBytes.length * 0.90)) { frameType = 0x0a; body = def; }
@@ -3648,6 +3758,9 @@ self.onmessage = async (ev) => {
       } else if (frameType === 0x0d) {
         const rawShuf = await runStreamTransform(chunk, DecompressionStream, "deflate");
         chunk = shuffle4DeltaInverse(rawShuf);
+      } else if (frameType === 0x0e) {
+        const rawSt2 = await runStreamTransform(chunk, DecompressionStream, "deflate");
+        chunk = stereoDelta2ShuffleInverse(rawSt2);
       }
       const copyOut = chunk.byteOffset === 0 && chunk.byteLength === chunk.buffer.byteLength ? chunk.buffer : chunk.slice().buffer;
       self.postMessage({ id: m.id, ok: true, frameType, seq, sentMs32, chunkAb: copyOut }, [copyOut]);
@@ -6324,6 +6437,8 @@ async function sendFileUnified(file, startedAt, preReader = null) {
   addDiagLog("TX", `plan chunkSize=${chunkSize} total=${totalChunks} maxMsg=${nativePc?.sctp?.maxMessageSize || "?"}`);
   const salt = crypto.getRandomValues(new Uint8Array(12));
   const localSlotInflight = new Int32Array(MAX_BROKER_SLOTS);
+  let txCompRawBytes = 0, txCompWireBytes = 0, txCompChunks = 0;
+  const txCompCounts = {};
   const retransmitSet = new Set();
 
   const txState = {
@@ -6606,8 +6721,6 @@ async function sendFileUnified(file, startedAt, preReader = null) {
       const fecSent = new Uint8Array(fecGroups);
       let p2pCursor = 0;
       let lz4FailStreak = 0;
-      let txCompRawBytes = 0, txCompWireBytes = 0, txCompChunks = 0;
-      const txCompCounts = {};
       const netCompHint = getNetworkCompressionHint();
       let relayEmaMbps = netCompHint === "deflate" ? 2 : 0;
       let lastRateCheckAt = nowMs();
@@ -7286,7 +7399,7 @@ function applyP2PDataPacket(state, bytes) {
     return;
   }
   const body = bytes.subarray(HEADER_LEN);
-  if (frameType !== 0x03 && frameType !== 0x07 && frameType !== 0x08 && frameType !== 0x09 && frameType !== 0x0a && frameType !== 0x0b && frameType !== 0x0d) {
+  if (frameType !== 0x03 && frameType !== 0x07 && frameType !== 0x08 && frameType !== 0x09 && frameType !== 0x0a && frameType !== 0x0b && frameType !== 0x0d && frameType !== 0x0e) {
     decodeBodySyncOrAsync(state, frameType, seq, sentMs32, body, "p2p");
   } else {
     state.pendingDecodes += 1;
@@ -7335,7 +7448,7 @@ function handleP2PRawPacket(bytes) {
     return;
   }
 
-  if ((frameType >= 0x02 && frameType <= 0x05) || (frameType >= 0x07 && frameType <= 0x0b) || frameType === 0x0d) {
+  if ((frameType >= 0x02 && frameType <= 0x05) || (frameType >= 0x07 && frameType <= 0x0b) || frameType === 0x0d || frameType === 0x0e) {
     if (bytes.length < HEADER_LEN) return;
     const txSlot = bytes[1];
     const transferId = txSlot > 0 ? txSlotMap.get(txSlot) : null;
@@ -7413,6 +7526,9 @@ function decodeBodySyncOrAsync(state, frameType, seq, sentMs32, body, transport)
   } else if (frameType === 0x0d) {
     return runStreamTransform(body, DecompressionStream, "deflate")
       .then((c) => handleDecodedChunk(state, seq, sentMs32, shuffle4DeltaInverse(c), transport));
+  } else if (frameType === 0x0e) {
+    return runStreamTransform(body, DecompressionStream, "deflate")
+      .then((c) => handleDecodedChunk(state, seq, sentMs32, stereoDelta2ShuffleInverse(c), transport));
   } else {
     return;
   }
