@@ -1986,10 +1986,10 @@ const MQTT_DROP_GRACE_MS = 2500;
 const ICE_DISCONNECT_GRACE_MS = 2500;
 let p2pOnlyMode = initialUrlParams.get("p2ponly") === "1" || (() => { try { return localStorage.getItem("airshare_p2p_only") === "1"; } catch { return false; } })();
 const PUBLIC_RELAY_MAX_BYTES = Infinity;
-const PUBLIC_RELAY_MAX_CWND = 32;
-const PUBLIC_RELAY_LEDBAT_TARGET_MS = 95;
-const MAX_BROKER_SLOTS = 8;
-const RELAY_BURST_SPECS = [[1, 0], [2, 0], [3, 1], [4, 1], [5, 1], [6, 2], [7, 3]];
+const PUBLIC_RELAY_MAX_CWND = 16;
+const PUBLIC_RELAY_LEDBAT_TARGET_MS = 110;
+const MAX_BROKER_SLOTS = 10;
+const RELAY_BURST_SPECS = [[1, 0], [2, 0], [3, 1], [4, 1], [5, 1], [6, 2], [7, 2], [8, 2]];
 
 const P2P_LANES = ["stripe-0"];
 let P2P_HIGH_WATER = 3 * 1024 * 1024;
@@ -1999,11 +1999,11 @@ let P2P_ASSOC_HIGH_WATER = 4 * 1024 * 1024;
 let P2P_GRANT_WINDOW = 1024;
 let P2P_MAX_CHUNK_CAP = 64 * 1024;
 let SNAPSHOT_MAX_BYTES = 12 * 1024 * 1024;
-const RELAY_CHUNK_SIZE = 64 * 1024;
+const RELAY_CHUNK_SIZE = 32 * 1024;
 const RELAY_MIN_SLOT_GAP_MS = 2;
 const SLAB_SIZE = 2 * 1024 * 1024;
 const SACK_INTERVAL = 6;
-const SACK_INTERVAL_P2P = 12;
+const SACK_INTERVAL_P2P = 24;
 const COMPACT_CHUNK_BATCH = 128;
 const FEC_GROUP_SIZE = 16;
 
@@ -2138,8 +2138,8 @@ let lanProbeSentAttempt = "";
 
 function makeBrokerSlot(id, brokerIdx) {
   return {
-    id, brokerIdx, client: null, ready: false, protoVer: 4,
-    inflight: 0, cwnd: 14, inflightLong: 32, inflightShort: Infinity,
+    id, brokerIdx, client: null, ready: false, protoVer: 5,
+    inflight: 0, cwnd: 8, inflightLong: 16, inflightShort: Infinity,
     probeUpRounds: 0, lastProbeAt: 0, ackedInRound: 0, lostInRound: 0,
     minRtt: 120, ewmaRtt: 120, rttVar: 30, lastCongestionAt: 0,
     nextPathPn: 1, nextSendAt: 0, lossStreak: 0, dropStreak: 0, connectedAt: 0, lastRotateAt: 0, coolUntil: 0, lastRxAt: 0
@@ -3895,19 +3895,19 @@ function getSlotTopic(baseTopic, slot) {
   return baseTopic;
 }
 
-function mqttSubscribeSlot(slot, topic, opts = { qos: 0 }) {
+function mqttSubscribeSlot(slot, topic, opts = { qos: 1 }) {
   return new Promise((resolve, reject) => {
     if (!slot.client) return reject(new Error("MQTT unavailable"));
-    const safeOpts = { qos: 0 };
+    const safeOpts = { qos: opts && opts.qos === 0 ? 0 : 1 };
     slot.client.subscribe(topic, safeOpts, (err) => (err ? reject(err) : resolve()));
   });
 }
 
-function mqttPublishSlot(slot, topic, payload, opts = { qos: 0, retain: false }) {
+function mqttPublishSlot(slot, topic, payload, opts = { qos: 1, retain: false }) {
   return new Promise((resolve, reject) => {
     if (!slot.client || !slot.client.connected) return reject(new Error("MQTT offline"));
     let settled = false;
-    const useQos = isCustomBroker && opts && opts.qos === 1 ? 1 : 0;
+    const useQos = opts && opts.qos === 1 ? 1 : 0;
     const safeOpts = { qos: useQos, retain: false };
     const timer = useQos === 1
       ? setTimeout(() => {
@@ -3981,10 +3981,10 @@ function scheduleRelayBurstWarmup() {
   relayBurstWarmupTimer = setTimeout(() => {
     relayBurstWarmupTimer = null;
     if (!hasOpenP2P() && pairedPeerId && connState === "connected" && isRelayReady && !brokerSuspendedForP2P) {
-      activateRelayBurstSlots("relay-fallback");
+      activateRelayBurstSlots("paired");
       sendControlMessage({ type: "relay-burst" }, false).catch(() => {});
     }
-  }, 3500);
+  }, 2000);
 }
 
 function activateRelayBurstSlots(reason = "tx") {
@@ -3995,18 +3995,22 @@ function activateRelayBurstSlots(reason = "tx") {
   if (!wasActive) {
     addDiagLog("MQTT", `burst-on(${reason}) lanes=1+${RELAY_BURST_SPECS.length}`);
   }
-  for (const [slotId, brokerIdx] of RELAY_BURST_SPECS) {
+  RELAY_BURST_SPECS.forEach(([slotId, brokerIdx], idx) => {
     let slot = brokerSlots.find((s) => s.id === slotId);
     if (!slot) {
       slot = makeBrokerSlot(slotId, brokerIdx);
       brokerSlots.push(slot);
     }
     if (!slot.client) {
-      startBrokerSlot(slot);
+      setTimeout(() => {
+        if (relayBurstActive && !slot.client && (!brokerSuspendedForP2P || !hasOpenP2P())) {
+          startBrokerSlot(slot);
+        }
+      }, idx * 55);
     } else if (slot.ready && relayInTopic) {
       sendControlMessage({ type: "relay-slot-ready", slotId: slot.id, brokerIdx: slot.brokerIdx }, false).catch(() => {});
     }
-  }
+  });
 }
 
 function deactivateRelayBurstSlots(reason = "idle") {
@@ -4118,12 +4122,12 @@ function startBrokerSlot(slot) {
     protocolVersion: useV5 ? 5 : 4,
     connectTimeout: 4500,
     reconnectPeriod: isBurstSlot ? 2500 : 1500,
-    keepalive: 30
+    keepalive: 25
   };
   if (useV5) {
     connectOpts.autoUseTopicAlias = true;
     connectOpts.autoAssignTopicAlias = true;
-    connectOpts.properties = { topicAliasMaximum: 16, receiveMaximum: 32 };
+    connectOpts.properties = { topicAliasMaximum: 16, receiveMaximum: 64 };
   }
   const client = mqtt.connect(brokerUrl, connectOpts);
   slot.client = client;
@@ -4164,7 +4168,7 @@ function startBrokerSlot(slot) {
       try {
         if (relayInTopic) {
           const st0 = nowMs();
-          await mqttSubscribeSlot(slot, getSlotTopic(relayInTopic, slot), { qos: 0 });
+          await mqttSubscribeSlot(slot, getSlotTopic(relayInTopic, slot), { qos: 1 });
           const srtt = Math.max(15, Math.min(1500, nowMs() - st0));
           slot.minRtt = srtt;
           slot.ewmaRtt = srtt;
@@ -4286,6 +4290,10 @@ function startBrokerSlot(slot) {
       if (isBurstSlot) {
         slot.client = null;
         slot.ready = false;
+        if (slot.protoVer === 5 && relayBurstActive) {
+          slot.protoVer = 4;
+          startBrokerSlot(slot);
+        }
         return;
       }
       if (slot.protoVer === 5) {
@@ -4342,7 +4350,8 @@ async function subscribeAllBrokers(topic) {
 
 async function publishOnBestBroker(topic, payload, opts = { qos: 1 }) {
   const readyAll = getReadyBrokers();
-  const ready = readyAll.filter((s) => s.id === 0 || peerBurstReadySlots.get(s.id) === s.brokerIdx);
+  const nowPub = nowMs();
+  const ready = readyAll.filter((s) => isSlotPeerUsable(s, nowPub));
   if (ready.length === 0) throw new Error("No MQTT broker ready");
   const now = nowMs();
   const liveRx = ready.filter((s) => s.lastRxAt > 0 && (now - s.lastRxAt) < 1200);
@@ -4795,9 +4804,12 @@ function ensureNativePcs(remoteId, sessionId, isInitiator, count = P2P_LANES.len
   for (let i = 0; i < total; i++) {
     const laneIdx = i;
     const pc = new RTCPeerConnection({
-      iceCandidatePoolSize: 2,
+      bundlePolicy: "max-bundle",
+      iceCandidatePoolSize: 4,
       iceServers: [
         { urls: "stun:stun.l.google.com:19302" },
+        { urls: "stun:stun1.l.google.com:19302" },
+        { urls: "stun:stun2.l.google.com:19302" },
         { urls: "stun:stun.cloudflare.com:3478" }
       ]
     });
@@ -6001,7 +6013,6 @@ async function sendControlMessage(obj, preferP2P = true) {
         t === "peer-caps" ||
         t === "rtc-reverse-req" ||
         t === "relay-burst" ||
-        t === "relay-slot-ready" ||
         (obj && obj.redundancy)
       ) {
         await publishOnAllReadyBrokers(relayOutTopic, pkt, { qos: 1 });
@@ -6204,12 +6215,21 @@ function getMqttBufferedAmount(slot) {
 
 function getEffectiveSlotCwnd(slot) {
   const cap = isCustomBroker ? 48 : PUBLIC_RELAY_MAX_CWND;
-  const minCwnd = 8;
+  const minCwnd = 4;
   return Math.max(minCwnd, Math.min(cap, slot.cwnd, slot.inflightLong, slot.inflightShort));
 }
 
+function isSlotPeerUsable(s, now = nowMs()) {
+  if (s.id === 0) return true;
+  if (peerBurstReadySlots.get(s.id) === s.brokerIdx) return true;
+  if (s.lastRxAt > 0) return true;
+  if (s.connectedAt > 0 && (now - s.connectedAt) >= 1200) return true;
+  return false;
+}
+
 function pickEcfBrokerSlot(excludeSlotId = -1, bypassCwnd = false) {
-  const ready = getReadyBrokers().filter((s) => s.id === 0 || peerBurstReadySlots.get(s.id) === s.brokerIdx);
+  const nowCheck = nowMs();
+  const ready = getReadyBrokers().filter((s) => isSlotPeerUsable(s, nowCheck));
   let fastestRtt = Infinity;
   for (const s of ready) {
     if (s.ewmaRtt < fastestRtt) fastestRtt = s.ewmaRtt;
@@ -6224,6 +6244,7 @@ function pickEcfBrokerSlot(excludeSlotId = -1, bypassCwnd = false) {
     if (slot.id === excludeSlotId) continue;
     const effCwnd = getEffectiveSlotCwnd(slot);
     if (!bypassCwnd && slot.inflight >= effCwnd) continue;
+    if (!bypassCwnd && slot.nextSendAt > nowCheck) continue;
     if (getMqttBufferedAmount(slot) >= 256 * 1024) continue;
     const lossPenalty = 1 + (slot.lossStreak * 0.35);
     const score = ((slot.ewmaRtt * 0.5) + (((slot.inflight + 1) * slot.ewmaRtt) / Math.max(1, effCwnd))) * lossPenalty;
@@ -6241,7 +6262,7 @@ function pickEcfBrokerSlot(excludeSlotId = -1, bypassCwnd = false) {
   if (bestFast) return bestFast;
   // Only spill to slow standby brokers if all fast-tier brokers are saturated or degraded
   const fastTierExists = ready.some((s) => s.id !== excludeSlotId && s.ewmaRtt <= fastRttCeiling && s.lossStreak === 0);
-  if (fastTierExists && bestAny && bestAny.ewmaRtt > fastestRtt * 1.85 + 25) {
+  if (fastTierExists && bestAny && bestAny.ewmaRtt > Math.max(1200, fastestRtt * 4)) {
     return null;
   }
   return bestAny;
@@ -6912,6 +6933,8 @@ async function sendFileUnified(file, startedAt, preReader = null) {
             txState.sentSlot[seqToSend] = slot.id;
             txState.sentPathPn[seqToSend] = pn;
             slot.inflight += 1;
+            const _paceGap = isCustomBroker ? RELAY_MIN_SLOT_GAP_MS : (slot.brokerIdx === 2 ? 20 : 50);
+            slot.nextSendAt = Math.max(nowMs(), slot.nextSendAt) + _paceGap;
             localSlotInflight[slot.id] += 1;
             dispatchedThisTick += 1;
 
@@ -7694,7 +7717,7 @@ async function handleControlJson(msg, transport) {
 
   if (msg.type === "file-start") {
     addDiagLog("RX", `file-start ${msg.name} (${msg.size}B) via=${transport}`);
-    if (transport === "relay" && msg.size >= 128 * 1024 && !hasOpenP2P()) {
+    if (transport === "relay" && !hasOpenP2P()) {
       activateRelayBurstSlots("rx");
     }
     if (incomingTransfers.has(msg.transferId) || completedTransfers.has(msg.transferId)) return;
