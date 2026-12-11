@@ -2776,8 +2776,8 @@ function wakeTransports() {
   for (const slot of brokerSlots) {
     if (!slot.client) {
       startBrokerSlot(slot);
-    } else if (!slot.client.connected && !slot.ready) {
-      try { slot.client.reconnect(); } catch {}
+    } else if (!slot.client.connected && !slot.ready && !slot.connecting) {
+      startBrokerSlot(slot);
     }
   }
 }
@@ -4231,8 +4231,8 @@ function ensureSignalingBrokerConnected() {
   for (const slot of brokerSlots) {
     if (!slot.client) {
       startBrokerSlot(slot);
-    } else if (!slot.client.connected && !slot.ready) {
-      try { slot.client.reconnect(); } catch {}
+    } else if (!slot.client.connected && !slot.ready && !slot.connecting) {
+      startBrokerSlot(slot);
     }
   }
 }
@@ -4266,12 +4266,19 @@ function startBrokerSlot(slot) {
   if (useV5) {
     connectOpts.properties = { receiveMaximum: 64 };
   }
+  const prevClient = slot.client;
+  if (prevClient) {
+    slot.client = null;
+    try { prevClient.end(true); } catch {}
+  }
+  slot.connecting = true;
   const client = mqtt.connect(brokerUrl, connectOpts);
   slot.client = client;
 
   const failoverTimer = setTimeout(() => {
     if (!settled && slot.client === client) {
       settled = true;
+      slot.connecting = false;
       try { client.end(true); } catch {}
       if (isBurstSlot) {
         slot.client = null;
@@ -4293,6 +4300,7 @@ function startBrokerSlot(slot) {
       return;
     }
     settled = true;
+    slot.connecting = false;
     clearTimeout(failoverTimer);
     clearMqttDropGraceTimer();
     slot.ready = true;
@@ -4380,6 +4388,7 @@ function startBrokerSlot(slot) {
 
   const onDrop = () => {
     if (slot.client !== client) return;
+    slot.connecting = false;
     const wasReady = slot.ready;
     slot.ready = false;
     slot.inflight = 0;
