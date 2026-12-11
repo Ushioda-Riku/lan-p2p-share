@@ -4257,15 +4257,14 @@ function startBrokerSlot(slot) {
   const connectOpts = {
     clientId: `airshare_${myId}_${slot.id}_${Math.random().toString(16).slice(2, 7)}`,
     clean: true,
+    resubscribe: false,
     protocolVersion: useV5 ? 5 : 4,
     connectTimeout: 4500,
     reconnectPeriod: isBurstSlot ? 2500 : 1500,
     keepalive: 25
   };
   if (useV5) {
-    connectOpts.autoUseTopicAlias = true;
-    connectOpts.autoAssignTopicAlias = true;
-    connectOpts.properties = { topicAliasMaximum: 16, receiveMaximum: 64 };
+    connectOpts.properties = { receiveMaximum: 64 };
   }
   const client = mqtt.connect(brokerUrl, connectOpts);
   slot.client = client;
@@ -5425,19 +5424,42 @@ function connectToPeer(rawTargetId) {
   if (hasAnyMqttReady()) sendMqttOffer("hello", targetId, currentAttemptId);
   if (peerReady) firePeerConnect(targetId);
 
+  const rotatePrimaryForHello = () => {
+    const pool = ACTIVE_MQTT_BROKERS.length > 0 ? ACTIVE_MQTT_BROKERS : MQTT_BROKERS;
+    const s0 = brokerSlots[0];
+    if (!s0 || pool.length <= 1) {
+      sendMqttOffer("hello", targetId, currentAttemptId || issueAttemptId());
+      return;
+    }
+    const oldClient = s0.client;
+    s0.client = null;
+    s0.ready = false;
+    s0.dropStreak = 0;
+    if (oldClient) { try { oldClient.end(true); } catch {} }
+    s0.brokerIdx = (s0.brokerIdx + 1) % pool.length;
+    addDiagLog("MQTT", `sig-sweep -> b${s0.brokerIdx}`);
+    startBrokerSlot(s0);
+  };
+
   retryHelloTimers.push(
     setTimeout(() => {
       const expectId = connectingTargetId || pairedPeerId;
       if (expectId === targetId && !isRelayReady && connState !== "idle") {
         sendMqttOffer("hello", targetId, currentAttemptId || issueAttemptId());
       }
-    }, 2500),
+    }, 1200),
     setTimeout(() => {
       const expectId = connectingTargetId || pairedPeerId;
       if (expectId === targetId && !isRelayReady && connState !== "idle") {
-        sendMqttOffer("hello", targetId, currentAttemptId || issueAttemptId());
+        rotatePrimaryForHello();
       }
-    }, 6000)
+    }, 3200),
+    setTimeout(() => {
+      const expectId = connectingTargetId || pairedPeerId;
+      if (expectId === targetId && !isRelayReady && connState !== "idle") {
+        rotatePrimaryForHello();
+      }
+    }, 6500)
   );
 
   connectTimeoutTimer = setTimeout(() => {
