@@ -1255,6 +1255,294 @@
       border: 0 !important;
       white-space: nowrap !important;
     }
+    .header-right { display: flex; align-items: center; gap: 8px; }
+    .settings-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      height: 32px;
+      border: 1px solid var(--sep);
+      background: var(--fill);
+      color: var(--text);
+      font: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 0 12px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: background 0.16s ease, border-color 0.16s ease, transform 0.14s var(--ease-spring);
+    }
+    .settings-btn:hover { background: var(--fill-hover); }
+    .settings-btn:active { transform: scale(0.97); }
+    .settings-dialog {
+      border: 1px solid var(--sep);
+      border-radius: 24px;
+      padding: 0;
+      max-width: 440px;
+      width: calc(100vw - 28px);
+      max-height: min(86dvh, 660px);
+      overflow: hidden;
+      background: var(--card-solid);
+      color: var(--text);
+      box-shadow: var(--shadow), 0 24px 60px rgba(0, 0, 0, 0.28), 0 1px 0 var(--highlight) inset;
+    }
+    .settings-dialog[open] {
+      display: flex;
+      flex-direction: column;
+      animation: settingsDialogIn 0.22s var(--ease-spring);
+    }
+    @keyframes settingsDialogIn {
+      from { opacity: 0; transform: translateY(8px) scale(0.97); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .settings-dialog::backdrop {
+      background: rgba(7, 10, 18, 0.52);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+    }
+    .settings-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 18px 20px 14px;
+      border-bottom: 1px solid var(--sep);
+      flex-shrink: 0;
+    }
+    .settings-head h2 {
+      margin: 0;
+      font-size: 17px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--text);
+    }
+    .settings-close-btn {
+      width: 32px;
+      height: 32px;
+      border: none;
+      border-radius: 50%;
+      background: var(--fill);
+      color: var(--subtext);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 18px;
+      line-height: 1;
+      cursor: pointer;
+      transition: background 0.16s ease, color 0.16s ease, transform 0.14s var(--ease-spring);
+    }
+    .settings-close-btn:hover { background: var(--fill-hover); color: var(--text); }
+    .settings-close-btn:active { transform: scale(0.93); }
+    .settings-body {
+      padding: 16px 20px 20px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .settings-section {
+      background: var(--fill);
+      border: 1px solid var(--sep);
+      border-radius: 16px;
+      padding: 14px 16px;
+    }
+    .settings-label {
+      display: block;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text);
+      margin-bottom: 8px;
+    }
+    .settings-input, .settings-textarea {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 10px 12px;
+      border-radius: 12px;
+      border: 1px solid var(--sep);
+      background: var(--card-solid);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 14px;
+      outline: none;
+      transition: border-color 0.16s ease, box-shadow 0.16s ease;
+    }
+    .settings-input::placeholder, .settings-textarea::placeholder { color: var(--subtext); }
+    .settings-input:focus, .settings-textarea:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.18);
+    }
+    .settings-textarea {
+      min-height: 68px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+      resize: vertical;
+      line-height: 1.45;
+    }
+    .settings-row {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      margin-top: 10px;
+      flex-wrap: wrap;
+    }
+    .settings-primary-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      height: 36px;
+      padding: 0 16px;
+      border: none;
+      border-radius: 999px;
+      background: var(--accent);
+      color: #ffffff;
+      font: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.16s ease, transform 0.14s var(--ease-spring), opacity 0.16s ease;
+    }
+    .settings-primary-btn:hover { background: var(--accent-2); }
+    .settings-primary-btn:active { transform: scale(0.97); }
+    .settings-secondary-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      height: 36px;
+      padding: 0 14px;
+      border: 1px solid var(--sep);
+      border-radius: 999px;
+      background: var(--card-solid);
+      color: var(--text);
+      font: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.16s ease, transform 0.14s var(--ease-spring);
+    }
+    .settings-secondary-btn:hover { background: var(--fill-hover); }
+    .settings-secondary-btn:active { transform: scale(0.97); }
+    .settings-toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      cursor: pointer;
+    }
+    .settings-toggle-copy { flex: 1; min-width: 0; }
+    .settings-toggle-title {
+      display: block;
+      font-size: 13.5px;
+      font-weight: 700;
+      color: var(--text);
+    }
+    .settings-note {
+      font-size: 12px;
+      color: var(--subtext);
+      margin: 6px 0 0;
+      line-height: 1.5;
+    }
+    .settings-switch {
+      position: relative;
+      display: inline-block;
+      width: 46px;
+      height: 26px;
+      flex-shrink: 0;
+    }
+    .settings-switch input {
+      opacity: 0;
+      width: 0;
+      height: 0;
+      position: absolute;
+    }
+    .settings-switch-slider {
+      position: absolute;
+      inset: 0;
+      border-radius: 999px;
+      background: rgba(120, 128, 148, 0.34);
+      transition: background 0.2s ease;
+    }
+    .settings-switch-slider::before {
+      content: "";
+      position: absolute;
+      width: 22px;
+      height: 22px;
+      left: 2px;
+      top: 2px;
+      border-radius: 50%;
+      background: #ffffff;
+      box-shadow: 0 2px 5px rgba(0, 0, 0, 0.22);
+      transition: transform 0.2s var(--ease-spring);
+    }
+    .settings-switch input:checked + .settings-switch-slider { background: var(--accent); }
+    .settings-switch input:checked + .settings-switch-slider::before { transform: translateX(20px); }
+    .settings-switch input:focus-visible + .settings-switch-slider {
+      box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.28);
+    }
+    .settings-accordion summary {
+      list-style: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      cursor: pointer;
+      font-size: 13.5px;
+      font-weight: 700;
+      color: var(--text);
+      user-select: none;
+    }
+    .settings-accordion summary::-webkit-details-marker { display: none; }
+    .settings-accordion summary::after {
+      content: "›";
+      font-size: 18px;
+      line-height: 1;
+      color: var(--subtext);
+      transition: transform 0.2s var(--ease-spring);
+    }
+    .settings-accordion[open] summary::after { transform: rotate(90deg); }
+    .settings-accordion-body { margin-top: 10px; }
+    #offlineQrBox { display: flex; justify-content: center; margin-top: 10px; }
+    #offlineQrBox:empty { display: none; }
+    #offlineQrBox img, #offlineQrBox canvas {
+      border-radius: 12px;
+      background: #ffffff;
+      padding: 8px;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
+    }
+    .diag-summary {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11px;
+      line-height: 1.5;
+      color: var(--text);
+      background: var(--card-solid);
+      border: 1px solid var(--sep);
+      border-radius: 10px;
+      padding: 8px 10px;
+      margin-bottom: 8px;
+      word-break: break-all;
+    }
+    .diag-log-box {
+      width: 100%;
+      box-sizing: border-box;
+      min-height: 150px;
+      max-height: 240px;
+      overflow-y: auto;
+      margin: 0;
+      padding: 8px 10px;
+      border-radius: 10px;
+      border: 1px solid var(--sep);
+      background: var(--card-solid);
+      color: var(--text);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 10.5px;
+      line-height: 1.45;
+      white-space: pre-wrap;
+      word-break: break-all;
+    }
+    @media (max-width: 520px) {
+      .settings-input, .settings-textarea { font-size: 16px; }
+    }
   </style>
 </head>
 <body>
@@ -1334,10 +1622,13 @@
         </svg>
         <h1>AirShare</h1>
       </div>
-      <span id="readyPill" class="status-pill" role="status">
-        <span class="dot" aria-hidden="true"></span>
-        <span id="readyText">準備中</span>
-      </span>
+      <div class="header-right">
+        <span id="readyPill" class="status-pill" role="status">
+          <span class="dot" aria-hidden="true"></span>
+          <span id="readyText">準備中</span>
+        </span>
+        <button type="button" id="openSettingsBtn" class="settings-btn" aria-label="設定を開く">設定</button>
+      </div>
     </div>
   </header>
 
@@ -1439,9 +1730,9 @@
           <svg class="svg-icon" width="12" height="12" aria-hidden="true"><use href="#icon-bolt"></use></svg>
           P2P / Relay
         </span>
-        <span class="trust-chip" title="Cookie・ローカルストレージ完全不使用">
+        <span class="trust-chip" title="アカウント不要・ブラウザ完結">
           <svg class="svg-icon" width="12" height="12" aria-hidden="true"><use href="#icon-shield"></use></svg>
-          No Cookie
+          Browser Only
         </span>
       </div>
     </div>
@@ -1537,8 +1828,136 @@
     </div>
   </main>
 
+  <dialog id="settingsDialog" class="settings-dialog" aria-labelledby="settingsTitle">
+    <div class="settings-head">
+      <h2 id="settingsTitle">接続設定</h2>
+      <button type="button" id="closeSettingsBtn" class="settings-close-btn" aria-label="閉じる">×</button>
+    </div>
+
+    <div class="settings-body">
+      <div class="settings-section">
+        <label class="settings-toggle-row" for="p2pOnlyToggle">
+          <div class="settings-toggle-copy">
+            <span class="settings-toggle-title">P2Pのみモード</span>
+            <p class="settings-note">直接P2Pできない環境での共有ブローカー経由リレーを使いません。</p>
+          </div>
+          <span class="settings-switch">
+            <input type="checkbox" id="p2pOnlyToggle">
+            <span class="settings-switch-slider" aria-hidden="true"></span>
+          </span>
+        </label>
+      </div>
+
+      <div class="settings-section">
+        <label class="settings-label" for="customBrokerInput">独自ブローカーURL（任意）</label>
+        <input type="url" id="customBrokerInput" class="settings-input" placeholder="wss://example.com:8084/mqtt">
+        <div class="settings-row">
+          <button type="button" id="saveBrokerBtn" class="settings-primary-btn">保存して再接続</button>
+          <button type="button" id="clearBrokerBtn" class="settings-secondary-btn">標準に戻す</button>
+        </div>
+        <p class="settings-note">P2Pの安定確認後にシグナリング接続を自動切断します。指定時は共有URLとQRにも反映されます。</p>
+      </div>
+
+      <details class="settings-section settings-accordion">
+        <summary>オフラインQR接続（サーバー不要）</summary>
+        <div class="settings-accordion-body">
+          <p class="settings-note" style="margin-top:0;">外部ブローカーを使わず、AS1.コードを交換して同一LAN内で直接P2P接続します。</p>
+          <div class="settings-row">
+            <button type="button" id="offlineCreateOfferBtn" class="settings-primary-btn">オファーを作成</button>
+            <button type="button" id="offlineCopyTokenBtn" class="settings-secondary-btn hidden">コードをコピー</button>
+          </div>
+          <div id="offlineQrBox"></div>
+          <textarea id="offlineTokenOut" class="settings-textarea hidden" style="margin-top:10px;" readonly aria-label="生成されたオフラインコード"></textarea>
+          <textarea id="offlineTokenIn" class="settings-textarea" style="margin-top:10px;" placeholder="相手の AS1. コードをここに貼り付け" aria-label="相手のオフラインコード"></textarea>
+          <div class="settings-row">
+            <button type="button" id="offlineApplyTokenBtn" class="settings-secondary-btn">相手コードを適用</button>
+          </div>
+          <p id="offlineQrStatus" class="settings-note"></p>
+        </div>
+      </details>
+
+      <details id="diagLogAccordion" class="settings-section settings-accordion" open>
+        <summary>診断ログ（接続・送信）</summary>
+        <div class="settings-accordion-body">
+          <div id="diagStateSummary" class="diag-summary">状態取得中...</div>
+          <pre id="diagLogOutput" class="diag-log-box"></pre>
+          <div class="settings-row">
+            <button type="button" id="copyDiagLogBtn" class="settings-primary-btn">ログをコピー</button>
+            <button type="button" id="clearDiagLogBtn" class="settings-secondary-btn">クリア</button>
+            <span id="diagCopyNote" class="settings-note" style="margin:0;"></span>
+          </div>
+        </div>
+      </details>
+    </div>
+  </dialog>
+
 <script>
 const PEER_PREFIX = "lanp2p-share-";
+const DIAG_LOGS = [];
+const DIAG_LOG_MAX = 150;
+function formatDiagTime() {
+  const d = new Date();
+  const p2 = (n) => String(n).padStart(2, "0");
+  const p3 = (n) => String(n).padStart(3, "0");
+  return `${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}.${p3(d.getMilliseconds())}`;
+}
+function getDiagSummaryText() {
+  const ice = (typeof nativePc !== "undefined" && nativePc) ? nativePc.iceConnectionState : "none";
+  const sig = (typeof nativePc !== "undefined" && nativePc) ? nativePc.signalingState : "none";
+  const dcState = (typeof p2pLanes !== "undefined" && p2pLanes.get("stripe-0")?.dataChannel) ? p2pLanes.get("stripe-0").dataChannel.readyState : "none";
+  const mqttOk = (typeof hasAnyMqttReady === "function") ? hasAnyMqttReady() : false;
+  const bIdx = (typeof brokerSlots !== "undefined" && brokerSlots[0]) ? brokerSlots[0].brokerIdx : -1;
+  const pVer = (typeof brokerSlots !== "undefined" && brokerSlots[0]) ? brokerSlots[0].protoVer : -1;
+  const idStr = (typeof myId !== "undefined" && myId) ? myId : "-";
+  const peerStr = (typeof pairedPeerId !== "undefined" && pairedPeerId) ? pairedPeerId : ((typeof connectingTargetId !== "undefined" && connectingTargetId) ? `->${connectingTargetId}` : "-");
+  const stStr = (typeof connState !== "undefined") ? connState : "-";
+  const p2pStr = (typeof isDirectP2P !== "undefined" && isDirectP2P) ? (p2pVerified ? "open+ok" : "open") : "off";
+  const relStr = (typeof isRelayReady !== "undefined" && isRelayReady) ? "ready" : "off";
+  const susp = (typeof brokerSuspendedForP2P !== "undefined" && brokerSuspendedForP2P) ? "susp" : "act";
+  return `ID:${idStr} Peer:${peerStr} State:${stStr}\nP2P:${p2pStr}(dc:${dcState}) Relay:${relStr}\nICE:${ice}/${sig} MQTT:${mqttOk?"up":"down"}(b${bIdx}/v${pVer}/${susp}) P2Ponly:${p2pOnlyMode?"on":"off"}`;
+}
+function renderDiagLogPanel() {
+  const sumEl = typeof document !== "undefined" ? document.getElementById("diagStateSummary") : null;
+  if (sumEl) sumEl.textContent = getDiagSummaryText();
+  const outEl = typeof document !== "undefined" ? document.getElementById("diagLogOutput") : null;
+  if (outEl) {
+    outEl.textContent = DIAG_LOGS.length > 0 ? DIAG_LOGS.join("\n") : "(ログなし)";
+    outEl.scrollTop = outEl.scrollHeight;
+  }
+}
+function compFrameLabel(ft) {
+  switch (ft) {
+    case 0x02: return "raw";
+    case 0x03: return "defRaw";
+    case 0x04: return "sparse";
+    case 0x05: return "lz4";
+    case 0x07: return "d1Raw";
+    case 0x08: return "deflate";
+    case 0x09: return "delta1";
+    case 0x0a: return "delta2";
+    case 0x0b: return "s4";
+    case 0x0d: return "s4d";
+    case 0x0e: return "st2";
+    default: return `0x${ft.toString(16)}`;
+  }
+}
+function formatCompStats(rawB, wireB, counts) {
+  const pct = rawB > 0 ? ((wireB / rawB) * 100).toFixed(1) : "100.0";
+  const mb = (b) => (b / (1024 * 1024)).toFixed(2);
+  const parts = Object.entries(counts).map(([k, v]) => `${k}:${v}`).join(",");
+  return `${mb(rawB)}MB->${mb(wireB)}MB (${pct}%) {${parts}}`;
+}
+function addDiagLog(tag, msg) {
+  const line = `[${formatDiagTime()}] [${tag}] ${msg}`;
+  DIAG_LOGS.push(line);
+  if (DIAG_LOGS.length > DIAG_LOG_MAX) DIAG_LOGS.shift();
+  const dlg = typeof document !== "undefined" ? document.getElementById("settingsDialog") : null;
+  if (dlg && dlg.open) renderDiagLogPanel();
+}
+if (typeof window !== "undefined") {
+  window.addEventListener("error", (ev) => addDiagLog("ERR", `${ev.message || "error"} @${ev.lineno || 0}`));
+  window.addEventListener("unhandledrejection", (ev) => addDiagLog("REJ", String(ev.reason && ev.reason.message ? ev.reason.message : ev.reason)));
+}
 const HEADER_LEN = 16;
 const MQTT_BROKERS = [
   "wss://broker.emqx.io:8084/mqtt",
@@ -1547,15 +1966,62 @@ const MQTT_BROKERS = [
   "wss://test.mosquitto.org:8081"
 ];
 
-const P2P_LANES = ["stripe-0", "stripe-1", "stripe-2"];
-let P2P_HIGH_WATER = 1536 * 1024;
-let P2P_LOW_WATER = 256 * 1024;
-let P2P_REAL_LANE_HIGH_WATER = 1536 * 1024;
-let P2P_ASSOC_HIGH_WATER = 2048 * 1024;
-let P2P_GRANT_WINDOW = 512;
-let P2P_MAX_CHUNK_CAP = 224 * 1024;
+function sanitizeBrokerUrl(raw) {
+  if (!raw || typeof raw !== "string") return "";
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  try {
+    const u = new URL(trimmed);
+    if (u.protocol === "wss:") return u.toString();
+    if (u.protocol === "ws:") {
+      const h = u.hostname.toLowerCase();
+      if (
+        h === "localhost" ||
+        h === "127.0.0.1" ||
+        h === "::1" ||
+        /^10\./.test(h) ||
+        /^192\.168\./.test(h) ||
+        /^172\.(1[6-9]|2\d|3[01])\./.test(h)
+      ) {
+        return u.toString();
+      }
+    }
+  } catch {}
+  return "";
+}
+
+const initialUrlParams = new URLSearchParams(window.location.search);
+let customBrokerUrl = sanitizeBrokerUrl(
+  initialUrlParams.get("broker") || (() => { try { return localStorage.getItem("airshare_custom_broker") || ""; } catch { return ""; } })()
+);
+let isCustomBroker = Boolean(customBrokerUrl);
+let ACTIVE_MQTT_BROKERS = isCustomBroker ? [customBrokerUrl] : MQTT_BROKERS.slice();
+let brokerSuspendedForP2P = false;
+let brokerTeardownTimer = null;
+let mqttDropGraceTimer = null;
+let iceDisconnectGraceTimer = null;
+let p2pVerifyRetryTimer = null;
+let p2pOpenedAt = 0;
+let p2pVerified = false;
+const P2P_STABLE_TEARDOWN_MS = 3200;
+const MQTT_DROP_GRACE_MS = 2500;
+const ICE_DISCONNECT_GRACE_MS = 2500;
+let p2pOnlyMode = initialUrlParams.get("p2ponly") === "1" || (() => { try { return localStorage.getItem("airshare_p2p_only") === "1"; } catch { return false; } })();
+const PUBLIC_RELAY_MAX_BYTES = Infinity;
+const PUBLIC_RELAY_MAX_CWND = 16;
+const PUBLIC_RELAY_LEDBAT_TARGET_MS = 110;
+const MAX_BROKER_SLOTS = 10;
+const RELAY_BURST_SPECS = [[1, 0], [2, 0], [3, 1], [4, 1], [5, 1], [6, 2], [7, 2], [8, 2]];
+
+const P2P_LANES = ["stripe-0"];
+let P2P_HIGH_WATER = 3 * 1024 * 1024;
+let P2P_LOW_WATER = 1024 * 1024;
+let P2P_REAL_LANE_HIGH_WATER = 3 * 1024 * 1024;
+let P2P_ASSOC_HIGH_WATER = 4 * 1024 * 1024;
+let P2P_GRANT_WINDOW = 1024;
+let P2P_MAX_CHUNK_CAP = 64 * 1024;
 let SNAPSHOT_MAX_BYTES = 12 * 1024 * 1024;
-const RELAY_CHUNK_SIZE = 64 * 1024;
+const RELAY_CHUNK_SIZE = 32 * 1024;
 const RELAY_MIN_SLOT_GAP_MS = 2;
 const SLAB_SIZE = 2 * 1024 * 1024;
 const SACK_INTERVAL = 6;
@@ -1597,9 +2063,9 @@ function detectLocalDeviceProfile() {
       opfsThresholdBytes: 64 * 1024 * 1024,
       slabMaxAhead: 8,
       maxConcurrentSnap: 4,
-      maxRxWindow: 512,
-      maxBufferBytes: 2048 * 1024,
-      maxP2PChunk: 224 * 1024
+      maxRxWindow: 1024,
+      maxBufferBytes: 4 * 1024 * 1024,
+      maxP2PChunk: 128 * 1024
     };
   }
   return {
@@ -1608,9 +2074,9 @@ function detectLocalDeviceProfile() {
     opfsThresholdBytes: 32 * 1024 * 1024,
     slabMaxAhead: 5,
     maxConcurrentSnap: 2,
-    maxRxWindow: 384,
-    maxBufferBytes: 1536 * 1024,
-    maxP2PChunk: 224 * 1024
+    maxRxWindow: 768,
+    maxBufferBytes: 2560 * 1024,
+    maxP2PChunk: 128 * 1024
   };
 }
 
@@ -1634,9 +2100,9 @@ function applyNegotiatedCaps(remoteCaps = null) {
 
   P2P_GRANT_WINDOW = effWin;
   P2P_ASSOC_HIGH_WATER = effBuf;
-  P2P_HIGH_WATER = Math.max(512 * 1024, Math.floor(effBuf * 0.75));
+  P2P_HIGH_WATER = Math.max(512 * 1024, Math.floor(effBuf * 0.85));
   P2P_REAL_LANE_HIGH_WATER = P2P_HIGH_WATER;
-  P2P_LOW_WATER = Math.max(64 * 1024, Math.floor(P2P_HIGH_WATER * 0.25));
+  P2P_LOW_WATER = Math.max(128 * 1024, Math.floor(P2P_HIGH_WATER * 0.65));
   P2P_MAX_CHUNK_CAP = effChunk;
   SNAPSHOT_MAX_BYTES = LOCAL_PROFILE.snapshotMaxBytes;
   OPFS_THRESHOLD_BYTES = LOCAL_PROFILE.opfsThresholdBytes;
@@ -1675,10 +2141,13 @@ let nativePc = null;
 let nativePcs = [];
 let nativeMakingOffer = false;
 let nativeIgnoreOffer = false;
+let nativeAcceptNextOffer = false;
+let lastReverseOfferAt = 0;
 let nativeRtcSessionId = "";
 let pendingRemoteCandidates = [];
 const earlyIceBySession = new Map();
 let localIceBatch = [];
+let sentLocalIceCandidates = [];
 let localIceFlushTimer = null;
 let nativeOfferRetryTimer = null;
 let nativeOfferRetryCount = 0;
@@ -1692,24 +2161,314 @@ let lanProbeSentAttempt = "";
 function makeBrokerSlot(id, brokerIdx) {
   return {
     id, brokerIdx, client: null, ready: false, protoVer: 5,
-    inflight: 0, cwnd: 14, inflightLong: 32, inflightShort: Infinity,
+    inflight: 0, cwnd: 8, inflightLong: 16, inflightShort: Infinity,
     probeUpRounds: 0, lastProbeAt: 0, ackedInRound: 0, lostInRound: 0,
     minRtt: 120, ewmaRtt: 120, rttVar: 30, lastCongestionAt: 0,
-    nextPathPn: 1, nextSendAt: 0, lossStreak: 0, lastRotateAt: 0, coolUntil: 0, lastRxAt: 0
+    nextPathPn: 1, nextSendAt: 0, lossStreak: 0, dropStreak: 0, connectedAt: 0, lastRotateAt: 0, coolUntil: 0, lastRxAt: 0
   };
 }
 const brokerSlots = [
-  makeBrokerSlot(0, 0),
-  makeBrokerSlot(1, 0),
-  makeBrokerSlot(2, 0),
-  makeBrokerSlot(3, 1),
-  makeBrokerSlot(4, 1),
-  makeBrokerSlot(5, 1),
-  makeBrokerSlot(6, 2),
-  makeBrokerSlot(7, 3)
+  makeBrokerSlot(0, 0)
 ];
-let nextFailoverBrokerIdx = 0;
+let nextFailoverBrokerIdx = 1;
+const peerBurstReadySlots = new Map();
+let relayBurstActive = false;
+let relayBurstCooldownTimer = null;
+let relayBurstWarmupTimer = null;
 let currentInboxTopic = "";
+const currentInboxTopics = new Set();
+
+async function deriveInboxTopic(code, bucketOffset = 0) {
+  const bucket = Math.floor(Date.now() / 600000) + bucketOffset;
+  if (window.crypto && crypto.subtle) {
+    const dig = await crypto.subtle.digest("SHA-256", textEncoder.encode(`airshare-v3-inbox:${code}:${bucket}`));
+    const hex = Array.from(new Uint8Array(dig).subarray(0, 16), (b) => b.toString(16).padStart(2, "0")).join("");
+    return `as3/i/${hex}`;
+  }
+  return `as3/i/${code}_${bucket}`;
+}
+
+function extractDtlsFingerprint(sdp) {
+  if (!sdp || typeof sdp !== "string") return "";
+  const m = sdp.match(/a=fingerprint:sha-256\s+([0-9A-Fa-f:]+)/i);
+  return m ? m[1].toUpperCase() : "";
+}
+
+let baseEcdhSasCode = "";
+
+async function bindDtlsFingerprintToSas(pc) {
+  if (!pc || !window.crypto || !crypto.subtle) return;
+  const localFp = extractDtlsFingerprint(pc.localDescription && pc.localDescription.sdp);
+  const remoteFp = extractDtlsFingerprint(pc.remoteDescription && pc.remoteDescription.sdp);
+  if (!localFp || !remoteFp) return;
+  const pair = localFp < remoteFp ? `${localFp}|${remoteFp}` : `${remoteFp}|${localFp}`;
+  const base = baseEcdhSasCode || "offline";
+  const dig = new Uint8Array(await crypto.subtle.digest("SHA-256", textEncoder.encode(`airshare-dtls-sas:${base}|${pair}`)));
+  const sasNum = new DataView(dig.buffer).getUint32(0, false) % 1000000;
+  const sasStr = String(sasNum).padStart(6, "0");
+  renderSasCode(`${sasStr.slice(0, 3)}-${sasStr.slice(3)}`);
+}
+
+// === AS1 Compact Binary SDP Encoder / Decoder (Zero-Server Offline QR Pairing) ===
+let offlineRtcPc = null;
+let isOfflineQrMode = false;
+
+function b64urlEncode(bytes) {
+  return bytesToBase64(bytes).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function b64urlDecode(str) {
+  let s = String(str || "").trim().replace(/-/g, "+").replace(/_/g, "/");
+  while (s.length % 4) s += "=";
+  return base64ToBytes(s);
+}
+
+function parseIpv4Bytes(ip) {
+  const parts = ip.split(".");
+  if (parts.length !== 4) return null;
+  const out = new Uint8Array(4);
+  for (let i = 0; i < 4; i++) {
+    const n = Number(parts[i]);
+    if (!Number.isInteger(n) || n < 0 || n > 255) return null;
+    out[i] = n;
+  }
+  return out;
+}
+
+function parseIpv6Bytes(ip) {
+  if (!ip.includes(":")) return null;
+  const halves = ip.split("::");
+  if (halves.length > 2) return null;
+  const left = halves[0] ? halves[0].split(":").filter(Boolean) : [];
+  const right = halves[1] ? halves[1].split(":").filter(Boolean) : [];
+  const fill = 8 - left.length - right.length;
+  if (fill < 0) return null;
+  const words = [...left, ...Array(fill).fill("0"), ...right];
+  if (words.length !== 8) return null;
+  const out = new Uint8Array(16);
+  for (let i = 0; i < 8; i++) {
+    const v = parseInt(words[i], 16);
+    if (Number.isNaN(v) || v < 0 || v > 0xffff) return null;
+    out[i * 2] = (v >>> 8) & 0xff;
+    out[i * 2 + 1] = v & 0xff;
+  }
+  return out;
+}
+
+function formatIpv6Bytes(bytes) {
+  const parts = [];
+  for (let i = 0; i < 16; i += 2) {
+    parts.push(((bytes[i] << 8) | bytes[i + 1]).toString(16));
+  }
+  return parts.join(":");
+}
+
+function encodeAs1SdpToken(sdp, isAnswer) {
+  const ufragM = sdp.match(/a=ice-ufrag:([^\r\n]+)/);
+  const pwdM = sdp.match(/a=ice-pwd:([^\r\n]+)/);
+  const fpM = sdp.match(/a=fingerprint:sha-256\s+([0-9A-Fa-f:]+)/i);
+  if (!ufragM || !pwdM || !fpM) throw new Error("SDP missing ICE/DTLS fields");
+  const ufrag = textEncoder.encode(ufragM[1].trim());
+  const pwd = textEncoder.encode(pwdM[1].trim());
+  const fpHex = fpM[1].replace(/:/g, "");
+  const fpBytes = new Uint8Array(32);
+  for (let i = 0; i < 32; i++) fpBytes[i] = parseInt(fpHex.slice(i * 2, i * 2 + 2), 16);
+
+  const cands = [];
+  const seen = new Set();
+  const lines = sdp.split(/\r?\n/);
+  for (const line of lines) {
+    if (!line.startsWith("a=candidate:")) continue;
+    const parts = line.slice("a=candidate:".length).trim().split(/\s+/);
+    if (parts.length < 8) continue;
+    const proto = (parts[2] || "").toLowerCase();
+    if (proto !== "udp") continue;
+    const ip = parts[4];
+    const port = Number(parts[5]);
+    const typIdx = parts.indexOf("typ");
+    const typ = typIdx >= 0 ? parts[typIdx + 1] : "";
+    if (!port || port > 65535) continue;
+    const dedup = `${typ}:${ip}:${port}`;
+    if (seen.has(dedup)) continue;
+    seen.add(dedup);
+
+    const v4 = parseIpv4Bytes(ip);
+    if (v4 && (typ === "host" || typ === "srflx")) {
+      cands.push({ kind: typ === "host" ? 1 : 2, ipBytes: v4, port });
+    } else if (/^[0-9a-f-]{36}\.local$/i.test(ip) && typ === "host") {
+      const hex = ip.slice(0, 36).replace(/-/g, "");
+      const u = new Uint8Array(16);
+      for (let i = 0; i < 16; i++) u[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+      cands.push({ kind: 4, ipBytes: u, port });
+    } else if (typ === "host") {
+      const v6 = parseIpv6Bytes(ip);
+      if (v6) cands.push({ kind: 3, ipBytes: v6, port });
+    }
+    if (cands.length >= 6) break;
+  }
+
+  let total = 2 + 1 + ufrag.length + 1 + pwd.length + 32 + 1;
+  for (const c of cands) total += 1 + c.ipBytes.length + 2;
+  const buf = new Uint8Array(total);
+  let p = 0;
+  buf[p++] = 0xa1;
+  buf[p++] = isAnswer ? 3 : 0; // bit0=isAnswer, bit1=setup:active
+  buf[p++] = ufrag.length;
+  buf.set(ufrag, p); p += ufrag.length;
+  buf[p++] = pwd.length;
+  buf.set(pwd, p); p += pwd.length;
+  buf.set(fpBytes, p); p += 32;
+  buf[p++] = cands.length;
+  for (const c of cands) {
+    buf[p++] = c.kind;
+    buf.set(c.ipBytes, p); p += c.ipBytes.length;
+    buf[p++] = (c.port >>> 8) & 0xff;
+    buf[p++] = c.port & 0xff;
+  }
+  return "AS1." + b64urlEncode(buf);
+}
+
+function decodeAs1SdpToken(tokenStr) {
+  const clean = String(tokenStr || "").trim();
+  if (!clean.startsWith("AS1.")) throw new Error("Invalid AS1 token");
+  const buf = b64urlDecode(clean.slice(4));
+  let p = 0;
+  if (buf[p++] !== 0xa1) throw new Error("Unsupported AS1 version");
+  const flags = buf[p++];
+  const isAnswer = (flags & 1) !== 0;
+  const setup = (flags & 2) !== 0 ? "active" : "actpass";
+  const uLen = buf[p++];
+  const ufrag = textDecoder.decode(buf.subarray(p, p + uLen)); p += uLen;
+  const pLen = buf[p++];
+  const pwd = textDecoder.decode(buf.subarray(p, p + pLen)); p += pLen;
+  const fpHex = Array.from(buf.subarray(p, p + 32), (b) => b.toString(16).toUpperCase().padStart(2, "0")).join(":");
+  p += 32;
+  const candCount = buf[p++];
+  const candLines = [];
+  for (let i = 0; i < candCount; i++) {
+    const kind = buf[p++];
+    let ip = "";
+    let typ = "host";
+    let prio = 2122260223 - i;
+    if (kind === 1 || kind === 2) {
+      ip = `${buf[p]}.${buf[p + 1]}.${buf[p + 2]}.${buf[p + 3]}`;
+      p += 4;
+      typ = kind === 1 ? "host" : "srflx";
+      if (kind === 2) prio = 1686052607 - i;
+    } else if (kind === 3) {
+      ip = formatIpv6Bytes(buf.subarray(p, p + 16));
+      p += 16;
+    } else if (kind === 4) {
+      const h = Array.from(buf.subarray(p, p + 16), (b) => b.toString(16).padStart(2, "0")).join("");
+      ip = `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}.local`;
+      p += 16;
+    } else {
+      throw new Error("Unknown AS1 candidate kind");
+    }
+    const port = (buf[p] << 8) | buf[p + 1];
+    p += 2;
+    const raddr = typ === "srflx" ? " raddr 0.0.0.0 rport 0" : "";
+    candLines.push(`a=candidate:${i + 1} 1 udp ${prio} ${ip} ${port} typ ${typ}${raddr} generation 0`);
+  }
+  const sdpLines = [
+    "v=0",
+    "o=- 4611731400430051336 2 IN IP4 127.0.0.1",
+    "s=-",
+    "t=0 0",
+    "a=group:BUNDLE 0",
+    "a=extmap-allow-mixed",
+    "a=msid-semantic: WMS",
+    "m=application 9 UDP/DTLS/SCTP webrtc-datachannel",
+    "c=IN IP4 0.0.0.0",
+    `a=ice-ufrag:${ufrag}`,
+    `a=ice-pwd:${pwd}`,
+    "a=ice-options:trickle",
+    `a=fingerprint:sha-256 ${fpHex}`,
+    `a=setup:${setup}`,
+    "a=mid:0",
+    "a=sctp-port:5000",
+    "a=max-message-size:262144",
+    ...candLines,
+    "a=end-of-candidates",
+    ""
+  ];
+  return { type: isAnswer ? "answer" : "offer", sdp: sdpLines.join("\r\n") };
+}
+
+function waitForIceGathering(pc, maxMs = 1500) {
+  return new Promise((resolve) => {
+    if (pc.iceGatheringState === "complete") return resolve();
+    let done = false;
+    let gotCand = false;
+    let shortTimer = null;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(t);
+      if (shortTimer) clearTimeout(shortTimer);
+      pc.removeEventListener("icegatheringstatechange", onState);
+      pc.removeEventListener("icecandidate", onCand);
+      resolve();
+    };
+    const onState = () => { if (pc.iceGatheringState === "complete") finish(); };
+    const onCand = (ev) => {
+      if (!ev.candidate) { finish(); return; }
+      if (!gotCand) {
+        gotCand = true;
+        shortTimer = setTimeout(finish, 350);
+      }
+    };
+    pc.addEventListener("icegatheringstatechange", onState);
+    pc.addEventListener("icecandidate", onCand);
+    const t = setTimeout(finish, maxMs);
+  });
+}
+
+async function createOfflineOfferToken() {
+  if (!HAS_NATIVE_RTC) throw new Error("WebRTC unavailable");
+  disconnectAllBrokers("offline-qr");
+  cleanupNativePc();
+  isOfflineQrMode = true;
+  const pc = new RTCPeerConnection({ iceServers: [] });
+  offlineRtcPc = pc;
+  nativePcs = [pc];
+  nativePc = pc;
+  const dc = pc.createDataChannel("stripe-0", { ordered: true });
+  attachNativeDataChannel(dc, pc, "QR-PEER", true);
+  const offer = await pc.createOffer();
+  await pc.setLocalDescription(offer);
+  await waitForIceGathering(pc, 1500);
+  return encodeAs1SdpToken(pc.localDescription.sdp, false);
+}
+
+async function acceptOfflineOfferToken(offerTokenStr) {
+  if (!HAS_NATIVE_RTC) throw new Error("WebRTC unavailable");
+  disconnectAllBrokers("offline-qr");
+  cleanupNativePc();
+  isOfflineQrMode = true;
+  const remoteDesc = decodeAs1SdpToken(offerTokenStr);
+  if (remoteDesc.type !== "offer") throw new Error("Expected AS1 offer token");
+  const pc = new RTCPeerConnection({ iceServers: [] });
+  offlineRtcPc = pc;
+  nativePcs = [pc];
+  nativePc = pc;
+  pc.ondatachannel = (ev) => {
+    if (ev.channel) attachNativeDataChannel(ev.channel, pc, "QR-PEER", false);
+  };
+  await pc.setRemoteDescription(remoteDesc);
+  const answer = await pc.createAnswer();
+  await pc.setLocalDescription(answer);
+  await waitForIceGathering(pc, 1500);
+  return encodeAs1SdpToken(pc.localDescription.sdp, true);
+}
+
+async function completeOfflineAnswerToken(answerTokenStr) {
+  if (!offlineRtcPc) throw new Error("No pending offline offer");
+  const remoteDesc = decodeAs1SdpToken(answerTokenStr);
+  if (remoteDesc.type !== "answer") throw new Error("Expected AS1 answer token");
+  await offlineRtcPc.setRemoteDescription(remoteDesc);
+  return true;
+}
 
 let connState = "idle";
 let connectingTargetId = null;
@@ -1729,8 +2488,8 @@ let peerAlive = false;
 let lastPeerSeenAt = 0;
 let lastPingSentAt = 0;
 let livenessTimer = null;
-const PEER_PING_AFTER_MS = 4500;
-const PEER_DEAD_AFTER_MS = 11000;
+const PEER_PING_AFTER_MS = 4000;
+const PEER_DEAD_AFTER_MS = 22000;
 let relayInTopic = "";
 let relayOutTopic = "";
 let lastInboundRelaySlotId = -1;
@@ -1781,7 +2540,7 @@ async function syncWakeLock() {
 
 window.addEventListener("beforeunload", () => {
   if (pairedPeerId && hasAnyMqttReady() && !LOCAL_PROFILE.isMobile) {
-    publishOnBestBroker(`lanp2p-v2/inbox/${pairedPeerId}`, JSON.stringify({ kind: "bye", from: myId }), { qos: 0 }).catch(() => {});
+    deriveInboxTopic(pairedPeerId, 0).then((t) => publishOnBestBroker(t, JSON.stringify({ kind: "bye", from: myId }), { qos: 0 })).catch(() => {});
   }
 });
 
@@ -1814,7 +2573,6 @@ window.addEventListener("DOMContentLoaded", () => {
   cryptoInitPromise = initCrypto();
   initRxWorkerPool();
   startAllBrokers();
-  initPeerJS();
 
   const urlParams = new URLSearchParams(window.location.search);
   const autoTargetId = normalizeCode(urlParams.get("connect"));
@@ -1995,35 +2753,31 @@ function startLivenessMonitor() {
     }
 
     if (connState === "connected" && idleMs >= PEER_DEAD_AFTER_MS) {
-      peerAlive = false;
       stopLivenessMonitor();
-  peerAlive = false;
-  lastPeerSeenAt = 0;
-  lastPingSentAt = 0;
-  isRelayReady = false;
+      peerAlive = false;
+      lastPeerSeenAt = 0;
+      lastPingSentAt = 0;
+      isRelayReady = false;
       for (const conn of p2pLanes.values()) {
         try { conn.close(); } catch {}
       }
       p2pLanes.clear();
       cleanupNativePc();
       isDirectP2P = false;
+      ensureSignalingBrokerConnected();
       startAutoReconnect(true);
     }
   }, 1500);
 }
 
 function wakeTransports() {
-  if (!peer || peer.destroyed) {
-    initPeerJS();
-  } else if (peer.disconnected) {
-    try { peer.reconnect(); } catch {}
-  }
-
+  if (brokerSuspendedForP2P && hasOpenP2P()) return;
+  brokerSuspendedForP2P = false;
   for (const slot of brokerSlots) {
     if (!slot.client) {
       startBrokerSlot(slot);
-    } else if (!slot.client.connected && !slot.ready) {
-      try { slot.client.reconnect(); } catch {}
+    } else if (!slot.client.connected && !slot.ready && !slot.connecting) {
+      startBrokerSlot(slot);
     }
   }
 }
@@ -2034,7 +2788,8 @@ function renderMyCode(id) {
   if (selfLabel) selfLabel.textContent = id;
   const qrContainer = document.getElementById("qrcode");
   qrContainer.innerHTML = "";
-  const connectUrl = `${window.location.origin}${window.location.pathname}?connect=${id}`;
+  const brokerQ = customBrokerUrl ? `&broker=${encodeURIComponent(customBrokerUrl)}` : "";
+  const connectUrl = `${window.location.origin}${window.location.pathname}?connect=${id}${brokerQ}`;
   if (typeof QRCode === "function") {
     new QRCode(qrContainer, {
       text: connectUrl,
@@ -2051,7 +2806,13 @@ function updateReadyIndicator() {
   const text = document.getElementById("readyText");
   if (connState === "connected") {
     pill.classList.add("is-ready");
-    text.textContent = isDirectP2P ? (isLocalLanP2P ? "LAN P2P" : "P2P") : "接続中";
+    if (isOfflineQrMode && isDirectP2P) {
+      text.textContent = "オフラインQR";
+    } else if (isDirectP2P) {
+      text.textContent = isLocalLanP2P ? "LAN P2P" : "WAN P2P";
+    } else {
+      text.textContent = "リレー経由";
+    }
     return;
   }
   if (connState === "reconnecting") {
@@ -2370,17 +3131,16 @@ function estimateDelta16HighEntropy(bytes) {
   ENTROPY_HIST.fill(0);
   const samplePairs = Math.min(1024, (n >>> 1) - 1);
   const stride = Math.max(1, Math.floor(((n >>> 1) - 1) / samplePairs));
-  let prev = (bytes[0] | (bytes[1] << 8));
   let count = 0;
   for (let p = 1; p < (n >>> 1) && count < samplePairs; p += stride) {
+    const prevIdx = (p - 1) << 1;
     const idx = p << 1;
-    const cur = (bytes[idx] | (bytes[idx + 1] << 8));
+    const prev = bytes[prevIdx] | (bytes[prevIdx + 1] << 8);
+    const cur = bytes[idx] | (bytes[idx + 1] << 8);
     const diff = (cur - prev) & 0xffff;
-    // ZigZag map signed 16-bit delta so small negative deltas map to small unsigned values (0x00 high byte!)
     const s16 = diff >= 32768 ? diff - 65536 : diff;
     const zz = (s16 << 1) ^ (s16 >> 15);
     ENTROPY_HIST[(zz >>> 8) & 0xff] += 1;
-    prev = cur;
     count += 1;
   }
   if (count === 0) return 8.0;
@@ -2562,6 +3322,194 @@ function shuffle4Inverse(src) {
   return out;
 }
 
+// SubShannon v4-Air: Blosc2 4-byte Shuffle + Lane Modular Delta (0x0d) for Float32 / Int32 arrays
+function shuffle4DeltaForward(src) {
+  const n = src.length;
+  const q = n >>> 2;
+  const out = new Uint8Array(n);
+  const o1 = q, o2 = q * 2, o3 = q * 3;
+  let p1 = 0, p2 = 0, p3 = 0;
+  for (let i = 0; i < q; i++) {
+    const idx = i << 2;
+    out[i] = src[idx];
+    const b1 = src[idx + 1], b2 = src[idx + 2], b3 = src[idx + 3];
+    out[o1 + i] = (b1 - p1) & 0xff;
+    out[o2 + i] = (b2 - p2) & 0xff;
+    out[o3 + i] = (b3 - p3) & 0xff;
+    p1 = b1; p2 = b2; p3 = b3;
+  }
+  for (let r = q << 2; r < n; r++) out[r] = src[r];
+  return out;
+}
+
+function shuffle4DeltaInverse(src) {
+  const n = src.length;
+  const q = n >>> 2;
+  const out = new Uint8Array(n);
+  const o1 = q, o2 = q * 2, o3 = q * 3;
+  let p1 = 0, p2 = 0, p3 = 0;
+  for (let i = 0; i < q; i++) {
+    const idx = i << 2;
+    out[idx] = src[i];
+    p1 = (p1 + src[o1 + i]) & 0xff;
+    p2 = (p2 + src[o2 + i]) & 0xff;
+    p3 = (p3 + src[o3 + i]) & 0xff;
+    out[idx + 1] = p1;
+    out[idx + 2] = p2;
+    out[idx + 3] = p3;
+  }
+  for (let r = q << 2; r < n; r++) out[r] = src[r];
+  return out;
+}
+
+// SubShannon v4-Air: Stereo 16-bit PCM Lossless Left/Side + Order-2 Predictor + Byte-Plane Shuffle (0x0e)
+function estimateStereoDelta2HighEntropy(bytes) {
+  const frames = bytes.length >>> 2;
+  if (frames < 32) return 8.0;
+  ENTROPY_HIST.fill(0);
+  const samples = Math.min(512, frames - 2);
+  const stride = Math.max(1, Math.floor((frames - 2) / samples));
+  let count = 0;
+  for (let f = 2; f < frames && count < samples; f += stride) {
+    const o = f << 2, o1 = (f - 1) << 2, o2 = (f - 2) << 2;
+    const l0 = bytes[o] | (bytes[o + 1] << 8);
+    const l1 = bytes[o1] | (bytes[o1 + 1] << 8);
+    const l2 = bytes[o2] | (bytes[o2 + 1] << 8);
+    const r0 = bytes[o + 2] | (bytes[o + 3] << 8);
+    const r1 = bytes[o1 + 2] | (bytes[o1 + 3] << 8);
+    const r2 = bytes[o2 + 2] | (bytes[o2 + 3] << 8);
+    const resL = (l0 - ((2 * l1 - l2) & 0xffff)) & 0xffff;
+    const s0 = (l0 - r0) & 0xffff;
+    const s1 = (l1 - r1) & 0xffff;
+    const s2 = (l2 - r2) & 0xffff;
+    const resS = (s0 - ((2 * s1 - s2) & 0xffff)) & 0xffff;
+    ENTROPY_HIST[(resL >>> 8) & 0xff] += 1;
+    ENTROPY_HIST[(resS >>> 8) & 0xff] += 1;
+    count += 2;
+  }
+  if (count === 0) return 8.0;
+  let h = 0;
+  const inv = 1 / count;
+  for (let i = 0; i < 256; i++) {
+    const c = ENTROPY_HIST[i];
+    if (c > 0) { const p = c * inv; h -= p * Math.log2(p); }
+  }
+  return h;
+}
+
+function stereoDelta2ShuffleForward(src) {
+  const len = src.length;
+  const frames = len >>> 2;
+  if (frames === 0) return src;
+  const out = new Uint8Array(len);
+  const p1 = frames, p2 = frames * 2, p3 = frames * 3;
+  let prevL1 = 0, prevL2 = 0, prevS1 = 0, prevS2 = 0;
+  for (let f = 0; f < frames; f++) {
+    const o = f << 2;
+    const l = src[o] | (src[o + 1] << 8);
+    const r = src[o + 2] | (src[o + 3] << 8);
+    const s = (l - r) & 0xffff;
+    const predL = f >= 2 ? ((2 * prevL1 - prevL2) & 0xffff) : prevL1;
+    const predS = f >= 2 ? ((2 * prevS1 - prevS2) & 0xffff) : prevS1;
+    const resL = (l - predL) & 0xffff;
+    const resS = (s - predS) & 0xffff;
+    out[f] = (resL >>> 8) & 0xff;
+    out[p1 + f] = (resS >>> 8) & 0xff;
+    out[p2 + f] = resL & 0xff;
+    out[p3 + f] = resS & 0xff;
+    prevL2 = prevL1; prevL1 = l;
+    prevS2 = prevS1; prevS1 = s;
+  }
+  const rem = frames << 2;
+  for (let i = rem; i < len; i++) out[i] = src[i];
+  return out;
+}
+
+function stereoDelta2ShuffleInverse(src) {
+  const len = src.length;
+  const frames = len >>> 2;
+  if (frames === 0) return src;
+  const out = new Uint8Array(len);
+  const p1 = frames, p2 = frames * 2, p3 = frames * 3;
+  let prevL1 = 0, prevL2 = 0, prevS1 = 0, prevS2 = 0;
+  for (let f = 0; f < frames; f++) {
+    const resL = (src[f] << 8) | src[p2 + f];
+    const resS = (src[p1 + f] << 8) | src[p3 + f];
+    const predL = f >= 2 ? ((2 * prevL1 - prevL2) & 0xffff) : prevL1;
+    const predS = f >= 2 ? ((2 * prevS1 - prevS2) & 0xffff) : prevS1;
+    const l = (resL + predL) & 0xffff;
+    const s = (resS + predS) & 0xffff;
+    const r = (l - s) & 0xffff;
+    const o = f << 2;
+    out[o] = l & 0xff;
+    out[o + 1] = (l >>> 8) & 0xff;
+    out[o + 2] = r & 0xff;
+    out[o + 3] = (r >>> 8) & 0xff;
+    prevL2 = prevL1; prevL1 = l;
+    prevS2 = prevS1; prevS1 = s;
+  }
+  const rem = frames << 2;
+  for (let i = rem; i < len; i++) out[i] = src[i];
+  return out;
+}
+
+
+// SubShannon v4-Air: Single-Decision Multi-Probe Structure Detector (avoids raw-deflate short-circuiting PCM16/Float32)
+function probeSubShannonStructure(bytes) {
+  const h0 = estimateShannonEntropy(bytes);
+  if (bytes.length < 1024) {
+    return { mode: h0 < 7.35 ? "deflate" : "raw", h0 };
+  }
+  // Check 16-bit FLAC Order-1 / Order-2 correlation
+  const hD1 = estimateDelta16HighEntropy(bytes);
+  const hD2 = hD1 < 6.5 ? estimateDelta2HighEntropy(bytes) : 8.0;
+  // Check 4-byte Shuffle & Shuffle+Delta MSB/byte-2 correlation
+  const hS4 = estimateShuffle4Entropy(bytes);
+  let hS4D = 8.0;
+  if (hS4 < 6.5) {
+    ENTROPY_HIST.fill(0);
+    const quads = bytes.length >>> 2;
+    const samples = Math.min(512, quads - 1);
+    const stride = Math.max(1, Math.floor((quads - 1) / samples));
+    let count = 0;
+    for (let q = 1; q < quads && count < samples; q += stride) {
+      const d2 = (bytes[(q << 2) + 2] - bytes[((q - 1) << 2) + 2]) & 0xff;
+      ENTROPY_HIST[d2] += 1;
+      count += 1;
+    }
+    if (count > 0) {
+      let h = 0;
+      const inv = 1 / count;
+      for (let i = 0; i < 256; i++) {
+        const c = ENTROPY_HIST[i];
+        if (c > 0) { const pr = c * inv; h -= pr * Math.log2(pr); }
+      }
+      hS4D = h;
+    }
+  }
+  const hSt2 = estimateStereoDelta2HighEntropy(bytes);
+  // Select the lowest-entropy structural transform BEFORE calling CompressionStream
+  if (hSt2 < 6.4 && hSt2 < hD2 - 0.10 && hSt2 < hD1 - 0.10 && hSt2 < h0 - 0.35) {
+    return { mode: "stereo2", h0, hSt2 };
+  }
+  if (hD2 < 5.5 && hD2 < hD1 - 0.12 && hD2 < h0 - 0.4) {
+    return { mode: "delta2", h0, hD2 };
+  }
+  if (hD1 < 5.5 && hD1 < h0 - 0.4) {
+    return { mode: "delta1", h0, hD1 };
+  }
+  if (hS4 < 4.5 && hS4D < 5.2 && hS4 < h0 - 0.4) {
+    return { mode: "shuffle4delta", h0, hS4, hS4D };
+  }
+  if (hS4 < 4.5 && hS4 < h0 - 0.4) {
+    return { mode: "shuffle4", h0, hS4 };
+  }
+  if (h0 < 7.35) {
+    return { mode: "deflate", h0 };
+  }
+  return { mode: "raw", h0 };
+}
+
 async function prepareOutgoingPayloadAsync(chunkBytes, isP2P = false, skipProbe = false, preferLz4 = false) {
   if (isConstantChunk(chunkBytes)) {
     const sparse = new Uint8Array(5);
@@ -2573,51 +3521,45 @@ async function prepareOutgoingPayloadAsync(chunkBytes, isP2P = false, skipProbe 
     return { frameType: 0x02, body: chunkBytes };
   }
   if (chunkBytes.length >= 512) {
-    const h0 = estimateShannonEntropy(chunkBytes);
     if (!isP2P && !preferLz4 && (HAS_DEFLATE_ZLIB || HAS_DEFLATE_RAW)) {
       const useZlib = HAS_DEFLATE_ZLIB;
       const fmt = useZlib ? "deflate" : "deflate-raw";
       const ftDef = useZlib ? 0x08 : 0x03;
       const ftDeltaDef = useZlib ? 0x09 : 0x07;
-      if (h0 < 7.35) {
+      const probe = probeSubShannonStructure(chunkBytes);
+      if (probe.mode === "stereo2" && useZlib) {
+        try {
+          const def = await runStreamTransform(stereoDelta2ShuffleForward(chunkBytes), CompressionStream, fmt);
+          if (def.length < Math.floor(chunkBytes.length * 0.92)) return { frameType: 0x0e, body: def };
+        } catch {}
+      } else if (probe.mode === "delta2" && useZlib) {
+        try {
+          const def = await runStreamTransform(delta2ShuffleForward(chunkBytes), CompressionStream, fmt);
+          if (def.length < Math.floor(chunkBytes.length * 0.90)) return { frameType: 0x0a, body: def };
+        } catch {}
+      } else if (probe.mode === "delta1") {
+        try {
+          const def = await runStreamTransform(delta16ShuffleForward(chunkBytes), CompressionStream, fmt);
+          if (def.length < Math.floor(chunkBytes.length * 0.90)) return { frameType: ftDeltaDef, body: def };
+        } catch {}
+      } else if (probe.mode === "shuffle4delta" && useZlib) {
+        try {
+          const def = await runStreamTransform(shuffle4DeltaForward(chunkBytes), CompressionStream, fmt);
+          if (def.length < Math.floor(chunkBytes.length * 0.90)) return { frameType: 0x0d, body: def };
+        } catch {}
+      } else if (probe.mode === "shuffle4" && useZlib) {
+        try {
+          const def = await runStreamTransform(shuffle4Forward(chunkBytes), CompressionStream, fmt);
+          if (def.length < Math.floor(chunkBytes.length * 0.90)) return { frameType: 0x0b, body: def };
+        } catch {}
+      } else if (probe.mode === "deflate") {
         try {
           const def = await runStreamTransform(chunkBytes, CompressionStream, fmt);
-          if (def.length < Math.floor(chunkBytes.length * 0.92)) {
-            return { frameType: ftDef, body: def };
-          }
+          if (def.length < Math.floor(chunkBytes.length * 0.92)) return { frameType: ftDef, body: def };
         } catch {}
       }
-      // Extension-agnostic 16-bit correlated data check (auto-selects FLAC Order-2 vs Order-1 predictor)
-      if (chunkBytes.length >= 1024) {
-        const hD1 = estimateDelta16HighEntropy(chunkBytes);
-        const hD2 = hD1 < 6.5 ? estimateDelta2HighEntropy(chunkBytes) : 8.0;
-        if (hD2 < hD1 - 0.15 && hD2 < 5.5 && useZlib) {
-          try {
-            const shuffled = delta2ShuffleForward(chunkBytes);
-            const def = await runStreamTransform(shuffled, CompressionStream, fmt);
-            if (def.length < Math.floor(chunkBytes.length * 0.90)) {
-              return { frameType: 0x0a, body: def };
-            }
-          } catch {}
-        } else if (hD1 < 5.5) {
-          try {
-            const shuffled = delta16ShuffleForward(chunkBytes);
-            const def = await runStreamTransform(shuffled, CompressionStream, fmt);
-            if (def.length < Math.floor(chunkBytes.length * 0.90)) {
-              return { frameType: ftDeltaDef, body: def };
-            }
-          } catch {}
-        } else if (useZlib && estimateShuffle4Entropy(chunkBytes) < 4.5) {
-          try {
-            const shuffled = shuffle4Forward(chunkBytes);
-            const def = await runStreamTransform(shuffled, CompressionStream, fmt);
-            if (def.length < Math.floor(chunkBytes.length * 0.90)) {
-              return { frameType: 0x0b, body: def };
-            }
-          } catch {}
-        }
-      }
     } else {
+      const h0 = estimateShannonEntropy(chunkBytes);
       const maxH = isP2P ? 6.40 : 7.30;
       if (h0 < maxH) {
         const lz4 = lz4CompressBlock(chunkBytes);
@@ -2682,6 +3624,12 @@ ${delta2ShuffleInverse.toString()}
 ${estimateShuffle4Entropy.toString()}
 ${shuffle4Forward.toString()}
 ${shuffle4Inverse.toString()}
+${shuffle4DeltaForward.toString()}
+${shuffle4DeltaInverse.toString()}
+${estimateStereoDelta2HighEntropy.toString()}
+${stereoDelta2ShuffleForward.toString()}
+${stereoDelta2ShuffleInverse.toString()}
+${probeSubShannonStructure.toString()}
 ${lz4CompressBlock.toString()}
 ${lz4DecompressBlock.toString()}
 ${runStreamTransform.toString()}
@@ -2706,49 +3654,42 @@ self.onmessage = async (ev) => {
         frameType = 0x04;
         body = sparse;
       } else if (!m.skipComp && chunkBytes.length >= 512) {
-        const h0 = estimateShannonEntropy(chunkBytes);
         if (!m.preferLz4 && (HAS_DEFLATE_ZLIB || HAS_DEFLATE_RAW)) {
           const useZlib = HAS_DEFLATE_ZLIB;
           const fmt = useZlib ? "deflate" : "deflate-raw";
-          if (h0 < 7.35) {
+          const probe = probeSubShannonStructure(chunkBytes);
+          if (probe.mode === "stereo2" && useZlib) {
+            try {
+              const def = await runStreamTransform(stereoDelta2ShuffleForward(chunkBytes), CompressionStream, fmt);
+              if (def.length < Math.floor(chunkBytes.length * 0.92)) { frameType = 0x0e; body = def; }
+            } catch {}
+          } else if (probe.mode === "delta2" && useZlib) {
+            try {
+              const def = await runStreamTransform(delta2ShuffleForward(chunkBytes), CompressionStream, fmt);
+              if (def.length < Math.floor(chunkBytes.length * 0.90)) { frameType = 0x0a; body = def; }
+            } catch {}
+          } else if (probe.mode === "delta1") {
+            try {
+              const def = await runStreamTransform(delta16ShuffleForward(chunkBytes), CompressionStream, fmt);
+              if (def.length < Math.floor(chunkBytes.length * 0.90)) { frameType = useZlib ? 0x09 : 0x07; body = def; }
+            } catch {}
+          } else if (probe.mode === "shuffle4delta" && useZlib) {
+            try {
+              const def = await runStreamTransform(shuffle4DeltaForward(chunkBytes), CompressionStream, fmt);
+              if (def.length < Math.floor(chunkBytes.length * 0.90)) { frameType = 0x0d; body = def; }
+            } catch {}
+          } else if (probe.mode === "shuffle4" && useZlib) {
+            try {
+              const def = await runStreamTransform(shuffle4Forward(chunkBytes), CompressionStream, fmt);
+              if (def.length < Math.floor(chunkBytes.length * 0.90)) { frameType = 0x0b; body = def; }
+            } catch {}
+          } else if (probe.mode === "deflate") {
             try {
               const def = await runStreamTransform(chunkBytes, CompressionStream, fmt);
-              if (def.length < Math.floor(chunkBytes.length * 0.92)) {
-                frameType = useZlib ? 0x08 : 0x03;
-                body = def;
-              }
+              if (def.length < Math.floor(chunkBytes.length * 0.92)) { frameType = useZlib ? 0x08 : 0x03; body = def; }
             } catch {}
           }
-          if (frameType === 0x02 && chunkBytes.length >= 1024) {
-            const hD1 = estimateDelta16HighEntropy(chunkBytes);
-            const hD2 = hD1 < 6.5 ? estimateDelta2HighEntropy(chunkBytes) : 8.0;
-            if (hD2 < hD1 - 0.15 && hD2 < 5.5 && useZlib) {
-              try {
-                const def = await runStreamTransform(delta2ShuffleForward(chunkBytes), CompressionStream, fmt);
-                if (def.length < Math.floor(chunkBytes.length * 0.90)) {
-                  frameType = 0x0a;
-                  body = def;
-                }
-              } catch {}
-            } else if (hD1 < 5.5) {
-              try {
-                const def = await runStreamTransform(delta16ShuffleForward(chunkBytes), CompressionStream, fmt);
-                if (def.length < Math.floor(chunkBytes.length * 0.90)) {
-                  frameType = useZlib ? 0x09 : 0x07;
-                  body = def;
-                }
-              } catch {}
-            } else if (useZlib && estimateShuffle4Entropy(chunkBytes) < 4.5) {
-              try {
-                const def = await runStreamTransform(shuffle4Forward(chunkBytes), CompressionStream, fmt);
-                if (def.length < Math.floor(chunkBytes.length * 0.90)) {
-                  frameType = 0x0b;
-                  body = def;
-                }
-              } catch {}
-            }
-          }
-        } else if (h0 < 7.30) {
+        } else if (estimateShannonEntropy(chunkBytes) < 7.30) {
           const lz4 = lz4CompressBlock(chunkBytes);
           if (lz4) { frameType = 0x05; body = lz4; }
         }
@@ -2814,6 +3755,12 @@ self.onmessage = async (ev) => {
       } else if (frameType === 0x0b) {
         const rawShuf = await runStreamTransform(chunk, DecompressionStream, "deflate");
         chunk = shuffle4Inverse(rawShuf);
+      } else if (frameType === 0x0d) {
+        const rawShuf = await runStreamTransform(chunk, DecompressionStream, "deflate");
+        chunk = shuffle4DeltaInverse(rawShuf);
+      } else if (frameType === 0x0e) {
+        const rawSt2 = await runStreamTransform(chunk, DecompressionStream, "deflate");
+        chunk = stereoDelta2ShuffleInverse(rawSt2);
       }
       const copyOut = chunk.byteOffset === 0 && chunk.byteLength === chunk.buffer.byteLength ? chunk.buffer : chunk.slice().buffer;
       self.postMessage({ id: m.id, ok: true, frameType, seq, sentMs32, chunkAb: copyOut }, [copyOut]);
@@ -3005,7 +3952,8 @@ async function deriveAesKey(remotePubB64, attemptId = "") {
   ));
   const sasNum = new DataView(sasBits.buffer).getUint32(0, false) % 1000000;
   const sasStr = String(sasNum).padStart(6, "0");
-  renderSasCode(`${sasStr.slice(0, 3)}-${sasStr.slice(3)}`);
+  baseEcdhSasCode = `${sasStr.slice(0, 3)}-${sasStr.slice(3)}`;
+  renderSasCode(baseEcdhSasCode);
   return aesKey;
 }
 
@@ -3084,15 +4032,18 @@ function getSlotTopic(baseTopic, slot) {
 function mqttSubscribeSlot(slot, topic, opts = { qos: 1 }) {
   return new Promise((resolve, reject) => {
     if (!slot.client) return reject(new Error("MQTT unavailable"));
-    slot.client.subscribe(topic, opts, (err) => (err ? reject(err) : resolve()));
+    const safeOpts = { qos: opts && opts.qos === 0 ? 0 : 1 };
+    slot.client.subscribe(topic, safeOpts, (err) => (err ? reject(err) : resolve()));
   });
 }
 
-function mqttPublishSlot(slot, topic, payload, opts = { qos: 1 }) {
+function mqttPublishSlot(slot, topic, payload, opts = { qos: 1, retain: false }) {
   return new Promise((resolve, reject) => {
     if (!slot.client || !slot.client.connected) return reject(new Error("MQTT offline"));
     let settled = false;
-    const timer = opts && opts.qos === 1
+    const useQos = opts && opts.qos === 1 ? 1 : 0;
+    const safeOpts = { qos: useQos, retain: false };
+    const timer = useQos === 1
       ? setTimeout(() => {
           if (settled) return;
           settled = true;
@@ -3101,7 +4052,7 @@ function mqttPublishSlot(slot, topic, payload, opts = { qos: 1 }) {
         }, 2500)
       : null;
     const actualTopic = topic.includes("/stream/") ? getSlotTopic(topic, slot) : topic;
-    slot.client.publish(actualTopic, payload, opts, (err) => {
+    slot.client.publish(actualTopic, payload, safeOpts, (err) => {
       if (settled) return;
       settled = true;
       if (timer) clearTimeout(timer);
@@ -3111,7 +4062,183 @@ function mqttPublishSlot(slot, topic, payload, opts = { qos: 1 }) {
   });
 }
 
+function clearBrokerTeardownTimer() {
+  if (brokerTeardownTimer) {
+    clearTimeout(brokerTeardownTimer);
+    brokerTeardownTimer = null;
+  }
+}
+
+function clearMqttDropGraceTimer() {
+  if (mqttDropGraceTimer) {
+    clearTimeout(mqttDropGraceTimer);
+    mqttDropGraceTimer = null;
+  }
+}
+
+function clearP2PVerifyRetryTimer() {
+  if (p2pVerifyRetryTimer) {
+    clearTimeout(p2pVerifyRetryTimer);
+    p2pVerifyRetryTimer = null;
+  }
+}
+
+function clearIceDisconnectGraceTimer() {
+  if (iceDisconnectGraceTimer) {
+    clearTimeout(iceDisconnectGraceTimer);
+    iceDisconnectGraceTimer = null;
+  }
+}
+
+function isNativeIceStable() {
+  if (nativePcs.length === 0) return hasOpenP2P();
+  return nativePcs.every((p) => p && p.iceConnectionState !== "disconnected" && p.iceConnectionState !== "failed" && p.iceConnectionState !== "closed");
+}
+
+function clearRelayBurstCooldownTimer() {
+  if (relayBurstCooldownTimer) {
+    clearTimeout(relayBurstCooldownTimer);
+    relayBurstCooldownTimer = null;
+  }
+}
+
+function clearRelayBurstWarmupTimer() {
+  if (relayBurstWarmupTimer) {
+    clearTimeout(relayBurstWarmupTimer);
+    relayBurstWarmupTimer = null;
+  }
+}
+
+function scheduleRelayBurstWarmup() {
+  clearRelayBurstWarmupTimer();
+  if (hasOpenP2P() || !pairedPeerId || connState !== "connected") return;
+  relayBurstWarmupTimer = setTimeout(() => {
+    relayBurstWarmupTimer = null;
+    if (!hasOpenP2P() && pairedPeerId && connState === "connected" && isRelayReady && !brokerSuspendedForP2P) {
+      activateRelayBurstSlots("paired");
+      sendControlMessage({ type: "relay-burst" }, false).catch(() => {});
+    }
+  }, 2000);
+}
+
+function activateRelayBurstSlots(reason = "tx") {
+  if (hasOpenP2P() || !pairedPeerId || brokerSuspendedForP2P) return;
+  clearRelayBurstCooldownTimer();
+  const wasActive = relayBurstActive;
+  relayBurstActive = true;
+  if (!wasActive) {
+    addDiagLog("MQTT", `burst-on(${reason}) lanes=1+${RELAY_BURST_SPECS.length}`);
+  }
+  RELAY_BURST_SPECS.forEach(([slotId, brokerIdx], idx) => {
+    let slot = brokerSlots.find((s) => s.id === slotId);
+    if (!slot) {
+      slot = makeBrokerSlot(slotId, brokerIdx);
+      brokerSlots.push(slot);
+    }
+    if (!slot.client) {
+      setTimeout(() => {
+        if (relayBurstActive && !slot.client && (!brokerSuspendedForP2P || !hasOpenP2P())) {
+          startBrokerSlot(slot);
+        }
+      }, idx * 55);
+    } else if (slot.ready && relayInTopic && (!wasActive || reason === "peer")) {
+      const tNow = nowMs();
+      if (tNow - (slot.lastReadyAnnounceAt || 0) > 3000) {
+        slot.lastReadyAnnounceAt = tNow;
+        sendControlMessage({ type: "relay-slot-ready", slotId: slot.id, brokerIdx: slot.brokerIdx }, false).catch(() => {});
+      }
+    }
+  });
+}
+
+function deactivateRelayBurstSlots(reason = "idle") {
+  clearRelayBurstCooldownTimer();
+  clearRelayBurstWarmupTimer();
+  const hadBurst = relayBurstActive || brokerSlots.length > 1;
+  relayBurstActive = false;
+  peerBurstReadySlots.clear();
+  for (let i = brokerSlots.length - 1; i >= 1; i--) {
+    const slot = brokerSlots[i];
+    const c = slot.client;
+    slot.client = null;
+    slot.ready = false;
+    slot.inflight = 0;
+    slot.nextSendAt = 0;
+    if (c) {
+      try { c.end(false); } catch { try { c.end(true); } catch {} }
+    }
+    brokerSlots.splice(i, 1);
+  }
+  if (hadBurst) {
+    addDiagLog("MQTT", `burst-off(${reason})`);
+    updateReadyIndicator();
+  }
+}
+
+function scheduleRelayBurstCooldown() {
+  if (!relayBurstActive && brokerSlots.length <= 1) return;
+  if (outgoingTransfers.size > 0 || incomingTransfers.size > 0) return;
+  clearRelayBurstCooldownTimer();
+  relayBurstCooldownTimer = setTimeout(() => {
+    relayBurstCooldownTimer = null;
+    if (outgoingTransfers.size === 0 && incomingTransfers.size === 0) {
+      deactivateRelayBurstSlots("idle");
+    }
+  }, 15000);
+}
+
+function disconnectAllBrokers(reason = "p2p-upgraded") {
+  addDiagLog("MQTT", `disconnectAll(${reason})`);
+  clearBrokerTeardownTimer();
+  clearMqttDropGraceTimer();
+  clearRelayBurstCooldownTimer();
+  clearRelayBurstWarmupTimer();
+  relayBurstActive = false;
+  peerBurstReadySlots.clear();
+  brokerSuspendedForP2P = (reason === "p2p-upgraded");
+  for (const slot of brokerSlots) {
+    const c = slot.client;
+    slot.client = null;
+    slot.ready = false;
+    slot.inflight = 0;
+    slot.nextSendAt = 0;
+    if (c) {
+      try { c.end(false); } catch { try { c.end(true); } catch {} }
+    }
+  }
+  if (brokerSlots.length > 1) brokerSlots.length = 1;
+  isRelayReady = false;
+  updateReadyIndicator();
+}
+
+function scheduleBrokerTeardownAfterP2P(minDelayMs = 250) {
+  if (!p2pVerified || !hasOpenP2P() || connState !== "connected") return;
+  if (brokerSuspendedForP2P && !hasAnyMqttReady()) return;
+  clearBrokerTeardownTimer();
+  const elapsed = p2pOpenedAt > 0 ? Math.max(0, nowMs() - p2pOpenedAt) : 0;
+  const waitMs = Math.max(minDelayMs, P2P_STABLE_TEARDOWN_MS - elapsed);
+  brokerTeardownTimer = setTimeout(() => {
+    brokerTeardownTimer = null;
+    if (p2pVerified && hasOpenP2P() && connState === "connected" && isNativeIceStable()) {
+      disconnectAllBrokers("p2p-upgraded");
+    }
+  }, waitMs);
+}
+
+function ensureSignalingBrokerConnected() {
+  clearBrokerTeardownTimer();
+  brokerSuspendedForP2P = false;
+  for (const slot of brokerSlots) {
+    if (!slot.client) {
+      startBrokerSlot(slot);
+    } else if (!slot.client.connected && !slot.ready && !slot.connecting) {
+      startBrokerSlot(slot);
+    }
+  }
+}
+
 function startAllBrokers() {
+  brokerSuspendedForP2P = false;
   for (const slot of brokerSlots) {
     startBrokerSlot(slot);
   }
@@ -3119,70 +4246,126 @@ function startAllBrokers() {
 
 function startBrokerSlot(slot) {
   if (typeof mqtt === "undefined") return;
-  const brokerUrl = MQTT_BROKERS[slot.brokerIdx % MQTT_BROKERS.length];
+  if (brokerSuspendedForP2P && hasOpenP2P()) return;
+  const isBurstSlot = slot.id > 0;
+  if (isBurstSlot && !relayBurstActive) return;
+  const pool = ACTIVE_MQTT_BROKERS.length > 0 ? ACTIVE_MQTT_BROKERS : MQTT_BROKERS;
+  const brokerUrl = pool[slot.brokerIdx % pool.length];
   let settled = false;
 
   const useV5 = slot.protoVer !== 4;
   const connectOpts = {
     clientId: `airshare_${myId}_${slot.id}_${Math.random().toString(16).slice(2, 7)}`,
     clean: true,
+    resubscribe: false,
     protocolVersion: useV5 ? 5 : 4,
     connectTimeout: 4500,
-    reconnectPeriod: 2000,
+    reconnectPeriod: isBurstSlot ? 2500 : 1500,
     keepalive: 25
   };
   if (useV5) {
-    connectOpts.autoUseTopicAlias = true;
-    connectOpts.autoAssignTopicAlias = true;
-    connectOpts.properties = { topicAliasMaximum: 16, receiveMaximum: 64 };
+    connectOpts.properties = { receiveMaximum: 64 };
   }
+  const prevClient = slot.client;
+  if (prevClient) {
+    slot.client = null;
+    try { prevClient.end(true); } catch {}
+  }
+  slot.connecting = true;
   const client = mqtt.connect(brokerUrl, connectOpts);
   slot.client = client;
 
   const failoverTimer = setTimeout(() => {
     if (!settled && slot.client === client) {
       settled = true;
+      slot.connecting = false;
       try { client.end(true); } catch {}
-      slot.brokerIdx = (nextFailoverBrokerIdx++) % MQTT_BROKERS.length;
-      startBrokerSlot(slot);
+      if (isBurstSlot) {
+        slot.client = null;
+        slot.ready = false;
+        addDiagLog("MQTT", `burst s${slot.id} timeout b${slot.brokerIdx}`);
+        return;
+      }
+      slot.brokerIdx = (nextFailoverBrokerIdx++) % pool.length;
+      if (!brokerSuspendedForP2P || !hasOpenP2P()) startBrokerSlot(slot);
     }
-  }, 5000);
+  }, 4500);
 
   client.on("connect", async () => {
     if (slot.client !== client) return;
+    if ((brokerSuspendedForP2P && hasOpenP2P()) || (isBurstSlot && !relayBurstActive)) {
+      try { client.end(false); } catch {}
+      slot.client = null;
+      slot.ready = false;
+      return;
+    }
     settled = true;
+    slot.connecting = false;
     clearTimeout(failoverTimer);
+    clearMqttDropGraceTimer();
     slot.ready = true;
     slot.lossStreak = 0;
+    slot.connectedAt = nowMs();
+    addDiagLog("MQTT", `connected s${slot.id}/b${slot.brokerIdx} v${useV5 ? 5 : 4} (${brokerUrl.replace("wss://", "")})`);
     updateReadyIndicator();
 
-    const inbox = `lanp2p-v2/inbox/${myId}`;
+    if (isBurstSlot) {
+      try {
+        if (relayInTopic) {
+          const st0 = nowMs();
+          await mqttSubscribeSlot(slot, getSlotTopic(relayInTopic, slot), { qos: 1 });
+          const srtt = Math.max(15, Math.min(1500, nowMs() - st0));
+          slot.minRtt = srtt;
+          slot.ewmaRtt = srtt;
+          sendControlMessage({ type: "relay-slot-ready", slotId: slot.id, brokerIdx: slot.brokerIdx }, false).catch(() => {});
+          for (const tx of outgoingTransfers.values()) {
+            if (tx.wake) { const fn = tx.wake; tx.wake = null; fn(); }
+          }
+        }
+      } catch {}
+      return;
+    }
+
+    const inbox = await deriveInboxTopic(myId, 0);
+    const inboxPrev = await deriveInboxTopic(myId, -1);
+    const inboxNext = await deriveInboxTopic(myId, 1);
     currentInboxTopic = inbox;
+    currentInboxTopics.clear();
+    currentInboxTopics.add(inbox);
+    currentInboxTopics.add(inboxPrev);
+    currentInboxTopics.add(inboxNext);
     try {
       const subT0 = nowMs();
-      if (slot.id === 0 || slot.id === 3 || slot.id === 6 || slot.id === 7) {
-        await mqttSubscribeSlot(slot, inbox, { qos: 1 });
-        const subRtt = Math.max(15, Math.min(1500, nowMs() - subT0));
-        slot.minRtt = subRtt;
-        slot.ewmaRtt = subRtt;
-      }
+      await Promise.all([
+        mqttSubscribeSlot(slot, inbox, { qos: 0 }),
+        mqttSubscribeSlot(slot, inboxPrev, { qos: 0 }),
+        mqttSubscribeSlot(slot, inboxNext, { qos: 0 })
+      ]);
+      const subRtt = Math.max(15, Math.min(1500, nowMs() - subT0));
+      slot.minRtt = subRtt;
+      slot.ewmaRtt = subRtt;
       if (relayInTopic) {
         const st0 = nowMs();
-        await mqttSubscribeSlot(slot, getSlotTopic(relayInTopic, slot), { qos: 1 });
+        await mqttSubscribeSlot(slot, getSlotTopic(relayInTopic, slot), { qos: 0 });
         const srtt = Math.max(15, Math.min(1500, nowMs() - st0));
         slot.minRtt = Math.min(slot.minRtt, srtt);
         slot.ewmaRtt = slot.ewmaRtt * 0.5 + srtt * 0.5;
       }
-      if (connectingTargetId && !isRelayReady) {
-        sendMqttOffer("hello", connectingTargetId, currentAttemptId);
-      } else if (pairedPeerId && !isRelayReady && currentAttemptId) {
-        sendMqttOffer("reconnect", pairedPeerId, currentAttemptId);
+      if (connectingTargetId && !isRelayReady && !hasOpenP2P()) {
+        sendMqttOffer("hello", connectingTargetId, currentAttemptId || issueAttemptId());
+      } else if (pairedPeerId && !hasOpenP2P()) {
+        if (connState === "connected" && isRelayReady && relayInTopic && sharedAesKey) {
+          sendControlMessage({ type: "ping", ts: Math.floor(nowMs()) }, false).catch(() => {});
+        } else {
+          const freshAttemptId = issueAttemptId();
+          sendMqttOffer("reconnect", pairedPeerId, freshAttemptId);
+        }
       }
     } catch {}
   });
 
   client.on("message", (topic, payload) => {
-    if (topic === currentInboxTopic) {
+    if (topic === currentInboxTopic || currentInboxTopics.has(topic)) {
       const bytes = new Uint8Array(payload.buffer, payload.byteOffset, payload.byteLength);
       try {
         handleInboxMessage(JSON.parse(textDecoder.decode(bytes)));
@@ -3196,24 +4379,64 @@ function startBrokerSlot(slot) {
     }
   });
 
+  client.on("disconnect", (pkt) => {
+    if (slot.client !== client) return;
+    const rc = pkt && typeof pkt.reasonCode !== "undefined" ? pkt.reasonCode : "?";
+    const rs = pkt && pkt.properties && pkt.properties.reasonString ? ` ${pkt.properties.reasonString}` : "";
+    addDiagLog("MQTT", `disc s${slot.id}/b${slot.brokerIdx} rc=${rc}${rs}`);
+  });
+
   const onDrop = () => {
     if (slot.client !== client) return;
+    slot.connecting = false;
+    const wasReady = slot.ready;
     slot.ready = false;
     slot.inflight = 0;
     slot.nextSendAt = 0;
+    const aliveMs = slot.connectedAt > 0 ? (nowMs() - slot.connectedAt) : 0;
+    if (wasReady) {
+      slot.dropStreak = aliveMs < 5000 ? (slot.dropStreak + 1) : 1;
+      addDiagLog("MQTT", `drop s${slot.id}/b${slot.brokerIdx} v${slot.protoVer} alive=${Math.round(aliveMs)}ms streak=${slot.dropStreak}`);
+    }
     for (const tx of outgoingTransfers.values()) {
       if (tx.onBrokerSlotDropped) tx.onBrokerSlotDropped(slot.id);
     }
+    if (wasReady && slot.protoVer === 5 && aliveMs < 5000 && (!isBurstSlot || relayBurstActive) && (!brokerSuspendedForP2P || !hasOpenP2P())) {
+      addDiagLog("MQTT", `v5->v4 s${slot.id}/b${slot.brokerIdx} (${Math.round(aliveMs)}ms)`);
+      slot.protoVer = 4;
+      slot.dropStreak = 0;
+      slot.client = null;
+      try { client.end(true); } catch {}
+      startBrokerSlot(slot);
+      return;
+    }
+    if (!isBurstSlot && wasReady && !pairedPeerId && slot.dropStreak >= 2 && pool.length > 1 && (!brokerSuspendedForP2P || !hasOpenP2P())) {
+      slot.dropStreak = 0;
+      slot.client = null;
+      try { client.end(true); } catch {}
+      slot.brokerIdx = (nextFailoverBrokerIdx++) % pool.length;
+      startBrokerSlot(slot);
+    }
     if (!hasAnyMqttReady()) {
-      isRelayReady = false;
-      updateReadyIndicator();
-      if (pairedPeerId) {
-        if (hasOpenP2P()) {
-          updateTransferStatus();
-        } else if (connState === "connected") {
-          wakeTransports();
-          startAutoReconnect(false);
+      if (hasOpenP2P()) {
+        isRelayReady = false;
+        updateReadyIndicator();
+        updateTransferStatus();
+      } else if (pairedPeerId && connState === "connected") {
+        if (!mqttDropGraceTimer) {
+          mqttDropGraceTimer = setTimeout(() => {
+            mqttDropGraceTimer = null;
+            if (!hasAnyMqttReady() && !hasOpenP2P() && pairedPeerId && connState === "connected") {
+              isRelayReady = false;
+              updateReadyIndicator();
+              wakeTransports();
+              startAutoReconnect(false);
+            }
+          }, MQTT_DROP_GRACE_MS);
         }
+      } else {
+        isRelayReady = false;
+        updateReadyIndicator();
       }
     }
   };
@@ -3221,16 +4444,28 @@ function startBrokerSlot(slot) {
   client.on("offline", onDrop);
   client.on("close", onDrop);
 
-  client.on("error", () => {
+  client.on("error", (err) => {
+    if (slot.client === client) {
+      addDiagLog("MQTT", `err s${slot.id}/b${slot.brokerIdx} v${slot.protoVer} ${err && err.message ? err.message : String(err || "unknown")}`);
+    }
     if (!settled && slot.client === client) {
       settled = true;
       clearTimeout(failoverTimer);
       try { client.end(true); } catch {}
+      if (isBurstSlot) {
+        slot.client = null;
+        slot.ready = false;
+        if (slot.protoVer === 5 && relayBurstActive) {
+          slot.protoVer = 4;
+          startBrokerSlot(slot);
+        }
+        return;
+      }
       if (slot.protoVer === 5) {
         slot.protoVer = 4;
       } else {
         slot.protoVer = 5;
-        slot.brokerIdx = (nextFailoverBrokerIdx++) % MQTT_BROKERS.length;
+        slot.brokerIdx = (nextFailoverBrokerIdx++) % pool.length;
       }
       startBrokerSlot(slot);
     }
@@ -3279,7 +4514,9 @@ async function subscribeAllBrokers(topic) {
 }
 
 async function publishOnBestBroker(topic, payload, opts = { qos: 1 }) {
-  const ready = getReadyBrokers();
+  const readyAll = getReadyBrokers();
+  const nowPub = nowMs();
+  const ready = readyAll.filter((s) => isSlotPeerUsable(s, nowPub));
   if (ready.length === 0) throw new Error("No MQTT broker ready");
   const now = nowMs();
   const liveRx = ready.filter((s) => s.lastRxAt > 0 && (now - s.lastRxAt) < 1200);
@@ -3302,9 +4539,7 @@ async function publishOnAllReadyBrokers(topic, payload, opts = { qos: 1 }) {
   return new Promise((resolve, reject) => {
     let done = false;
     let remaining = ready.length;
-    const targets = topic.includes("/stream/")
-      ? ready
-      : ready.filter((s, idx, arr) => arr.findIndex((x) => x.brokerIdx === s.brokerIdx) === idx);
+    const targets = ready.filter((s, idx, arr) => arr.findIndex((x) => x.brokerIdx === s.brokerIdx) === idx);
     remaining = targets.length;
     for (const s of targets) {
       mqttPublishSlot(s, topic, payload, opts).then(
@@ -3329,24 +4564,38 @@ async function publishOnAllReadyBrokers(topic, payload, opts = { qos: 1 }) {
 async function sendMqttOffer(kind, targetId, attemptId) {
   await cryptoInitPromise;
   if (!hasAnyMqttReady() || !myPubKeyB64 || !targetId || !attemptId) return;
+  addDiagLog("SIG", `tx ${kind} -> ${targetId} (${String(attemptId).slice(0, 8)})`);
   try {
+    const topic = await deriveInboxTopic(targetId, 0);
     await publishOnAllReadyBrokers(
-      `lanp2p-v2/inbox/${targetId}`,
+      topic,
       JSON.stringify({ kind, from: myId, pubKey: myPubKeyB64, attemptId }),
-      { qos: 1 }
+      { qos: 0 }
     );
   } catch {}
 }
 
 async function handleInboxMessage(msg) {
   if (!msg || !msg.kind || !msg.from) return;
+  addDiagLog("SIG", `rx ${msg.kind} <- ${msg.from} (${String(msg.attemptId || "").slice(0, 8)})`);
 
   if (msg.kind === "hello" || msg.kind === "reconnect") {
     const dedupKey = `${msg.kind}:${msg.from}:${msg.attemptId}`;
-    if (seenAttemptIds.has(dedupKey)) return;
+    if (seenAttemptIds.has(dedupKey)) {
+      if (pairedPeerId === msg.from && currentAttemptId === msg.attemptId && myPubKeyB64) {
+        deriveInboxTopic(msg.from, 0).then((ackTopic) =>
+          publishOnAllReadyBrokers(
+            ackTopic,
+            JSON.stringify({ kind: "hello-ack", from: myId, pubKey: myPubKeyB64, attemptId: msg.attemptId }),
+            { qos: 1 }
+          )
+        ).catch(() => {});
+      }
+      return;
+    }
     const activeTarget = connectingTargetId || pairedPeerId;
     if (pairedPeerId && pairedPeerId !== msg.from) {
-      publishOnBestBroker(`lanp2p-v2/inbox/${msg.from}`, JSON.stringify({ kind: "busy", from: myId }), { qos: 1 }).catch(() => {});
+      deriveInboxTopic(msg.from, 0).then((t) => publishOnBestBroker(t, JSON.stringify({ kind: "busy", from: myId }), { qos: 0 })).catch(() => {});
       return;
     }
     if (msg.kind === "hello" && !isRelayReady && myPendingAttemptIds.size > 0 && activeTarget === msg.from && myId > msg.from) {
@@ -3372,8 +4621,9 @@ async function handleInboxMessage(msg) {
       relayOutTopic = nextOut;
       currentAttemptId = msg.attemptId;
       await subscribeAllBrokers(relayInTopic);
+      const ackTopic = await deriveInboxTopic(msg.from, 0);
       await publishOnAllReadyBrokers(
-        `lanp2p-v2/inbox/${msg.from}`,
+        ackTopic,
         JSON.stringify({ kind: "hello-ack", from: myId, pubKey: myPubKeyB64, attemptId: msg.attemptId }),
         { qos: 1 }
       );
@@ -3496,6 +4746,10 @@ function scheduleNativeOfferRetry(remoteId, delayMs = 3000) {
   nativeOfferRetryTimer = setTimeout(() => {
     nativeOfferRetryTimer = null;
     if (!pairedPeerId || pairedPeerId !== remoteId || hasOpenP2P() || !isRelayReady || !hasAnyMqttReady()) return;
+    if (outgoingTransfers.size > 0 || incomingTransfers.size > 0) {
+      scheduleNativeOfferRetry(remoteId, 15000);
+      return;
+    }
     if (delayMs <= 3500 && isAnyNativeIceChecking()) {
       scheduleNativeOfferRetry(remoteId, 7500);
       return;
@@ -3503,6 +4757,8 @@ function scheduleNativeOfferRetry(remoteId, delayMs = 3000) {
     nativeOfferRetryCount += 1;
     updateTransferStatus();
     if (nativeOfferRetryCount % 2 === 1) {
+      cleanupNativePc();
+      nativeAcceptNextOffer = true;
       sendControlMessage({ type: "rtc-reverse-req" }, false).catch(() => {});
     } else {
       startNativeWebRtc(remoteId, true, true);
@@ -3586,14 +4842,21 @@ function flushLocalIceBatch(sessionId) {
 }
 
 function cleanupNativePc() {
+  clearP2PVerifyRetryTimer();
+  clearIceDisconnectGraceTimer();
+  clearBrokerTeardownTimer();
+  p2pVerified = false;
+  p2pOpenedAt = 0;
   if (localIceFlushTimer) {
     clearTimeout(localIceFlushTimer);
     localIceFlushTimer = null;
   }
   localIceBatch = [];
+  sentLocalIceCandidates = [];
   pendingRemoteCandidates = [];
   nativeMakingOffer = false;
   nativeIgnoreOffer = false;
+  nativeAcceptNextOffer = false;
   nativeRtcSessionId = "";
   for (const [label, conn] of p2pLanes.entries()) {
     if (conn._isNativeRtc) {
@@ -3657,8 +4920,22 @@ function attachNativeDataChannel(dc, pc, remoteId, isInitiator) {
     if (sameLanDetected) isLocalLanP2P = true;
     clearSilentP2PRetry();
     clearNativeOfferRetry();
+    p2pOpenedAt = nowMs();
+    p2pVerified = false;
+    clearIceDisconnectGraceTimer();
+    clearMqttDropGraceTimer();
     probeLanCandidateStats(pc);
+    bindDtlsFingerprintToSas(pc).catch(() => {});
+    addDiagLog("P2P", `dc.open label=${label} init=${isInitiator}`);
     enterConnectedState(remoteId, "p2p", isInitiator);
+    sendControlMessage({ type: "ping", ts: Math.floor(nowMs()), verifyP2P: true }, true).catch(() => {});
+    clearP2PVerifyRetryTimer();
+    p2pVerifyRetryTimer = setTimeout(() => {
+      p2pVerifyRetryTimer = null;
+      if (!p2pVerified && hasOpenP2P() && connState === "connected") {
+        sendControlMessage({ type: "ping", ts: Math.floor(nowMs()), verifyP2P: true }, true).catch(() => {});
+      }
+    }, 700);
   };
 
   dc.onopen = onDcOpen;
@@ -3705,8 +4982,12 @@ function ensureNativePcs(remoteId, sessionId, isInitiator, count = P2P_LANES.len
   for (let i = 0; i < total; i++) {
     const laneIdx = i;
     const pc = new RTCPeerConnection({
+      bundlePolicy: "max-bundle",
+      iceCandidatePoolSize: 4,
       iceServers: [
         { urls: "stun:stun.l.google.com:19302" },
+        { urls: "stun:stun1.l.google.com:19302" },
+        { urls: "stun:stun2.l.google.com:19302" },
         { urls: "stun:stun.cloudflare.com:3478" }
       ]
     });
@@ -3717,7 +4998,13 @@ function ensureNativePcs(remoteId, sessionId, isInitiator, count = P2P_LANES.len
       if (ev.candidate) {
         maybeSendLanProbe(ev.candidate.candidate);
         const cand = ev.candidate.toJSON ? ev.candidate.toJSON() : ev.candidate;
-        localIceBatch.push({ laneIdx, candidate: cand });
+        const item = { laneIdx, candidate: cand };
+        if (sentLocalIceCandidates.length < 32) {
+          sentLocalIceCandidates.push(item);
+          const m = String(ev.candidate.candidate || "").match(/typ\s+(\w+)/);
+          if (sentLocalIceCandidates.length <= 4) addDiagLog("ICE", `local cand #${sentLocalIceCandidates.length} typ=${m ? m[1] : "?"}`);
+        }
+        localIceBatch.push(item);
         if (localIceBatch.length >= 8) {
           flushLocalIceBatch(sessionId);
         } else if (!localIceFlushTimer) {
@@ -3735,10 +5022,42 @@ function ensureNativePcs(remoteId, sessionId, isInitiator, count = P2P_LANES.len
 
     pc.oniceconnectionstatechange = () => {
       if (nativePcs[laneIdx] !== pc) return;
+      const st = pc.iceConnectionState;
+      addDiagLog("ICE", `state=${st} sig=${pc.signalingState}`);
+      if (st === "connected" || st === "completed") {
+        clearIceDisconnectGraceTimer();
+        if (p2pVerified && hasOpenP2P() && connState === "connected") {
+          scheduleBrokerTeardownAfterP2P(250);
+        }
+        return;
+      }
+      if (st === "disconnected") {
+        clearBrokerTeardownTimer();
+        if (pairedPeerId && !isOfflineQrMode) ensureSignalingBrokerConnected();
+        if (!iceDisconnectGraceTimer) {
+          iceDisconnectGraceTimer = setTimeout(async () => {
+            iceDisconnectGraceTimer = null;
+            if (nativePcs[laneIdx] !== pc) return;
+            if (pc.iceConnectionState === "disconnected") {
+              await attemptNativeIceRestart(pc, remoteId, sessionId);
+              iceDisconnectGraceTimer = setTimeout(() => {
+                iceDisconnectGraceTimer = null;
+                if (nativePcs[laneIdx] !== pc) return;
+                if (pc.iceConnectionState === "disconnected" || pc.iceConnectionState === "failed") {
+                  const lane = p2pLanes.get(P2P_LANES[laneIdx]);
+                  if (lane) handleWebRtcDrop(P2P_LANES[laneIdx], lane);
+                }
+              }, 4000);
+            }
+          }, ICE_DISCONNECT_GRACE_MS);
+        }
+        return;
+      }
       const allDead = nativePcs.length > 0 && nativePcs.every((p) => p.iceConnectionState === "failed" || p.iceConnectionState === "closed");
       if (allDead && !hasOpenP2P()) {
         cleanupNativePc();
         if (pairedPeerId) {
+          if (!isOfflineQrMode) ensureSignalingBrokerConnected();
           if (isRelayReady && hasAnyMqttReady()) {
             updateTransferStatus();
             scheduleSilentP2PRetry();
@@ -3751,7 +5070,7 @@ function ensureNativePcs(remoteId, sessionId, isInitiator, count = P2P_LANES.len
 
     if (isInitiator) {
       try {
-        const dc = pc.createDataChannel(P2P_LANES[laneIdx], { ordered: false });
+        const dc = pc.createDataChannel(P2P_LANES[laneIdx], { ordered: true });
         attachNativeDataChannel(dc, pc, remoteId, true);
       } catch {}
     }
@@ -3765,6 +5084,34 @@ async function drainPendingCandidatesForLane(pc, queue) {
   while (queue.length > 0) {
     const c = queue.shift();
     try { await pc.addIceCandidate(c); } catch {}
+  }
+}
+
+async function attemptNativeIceRestart(pc, remoteId, sessionId) {
+  if (!pc || !HAS_NATIVE_RTC || !remoteId || nativeRtcSessionId !== sessionId) return;
+  try {
+    if (typeof pc.restartIce === "function") pc.restartIce();
+  } catch {}
+  if (!isRelayReady || !hasAnyMqttReady() || nativeMakingOffer) return;
+  if (myId >= remoteId) {
+    sendControlMessage({ type: "rtc-ice-restart-req", sessionId }, false).catch(() => {});
+    return;
+  }
+  try {
+    nativeMakingOffer = true;
+    const offer = await pc.createOffer({ iceRestart: true });
+    if (nativeRtcSessionId !== sessionId || !nativePcs.includes(pc)) return;
+    await pc.setLocalDescription(offer);
+    const desc = pc.localDescription?.toJSON ? pc.localDescription.toJSON() : { type: pc.localDescription.type, sdp: pc.localDescription.sdp };
+    await sendControlMessage({
+      type: "rtc-sdp",
+      sessionId,
+      iceRestart: true,
+      description: desc,
+      descriptions: [desc]
+    }, false);
+  } catch {} finally {
+    nativeMakingOffer = false;
   }
 }
 
@@ -3787,6 +5134,7 @@ async function startNativeWebRtc(remoteId, force = false, allowReverse = false) 
       return pc.localDescription?.toJSON ? pc.localDescription.toJSON() : { type: pc.localDescription.type, sdp: pc.localDescription.sdp };
     }));
     if (nativeRtcSessionId !== sid || descriptions.some((d) => !d)) return;
+    addDiagLog("RTC", `tx offer sid=${sid.slice(0, 8)}`);
     await sendControlMessage({
       type: "rtc-sdp",
       sessionId: sid,
@@ -3806,14 +5154,41 @@ async function handleNativeRtcControl(msg) {
     const descs = Array.isArray(msg.descriptions) && msg.descriptions.length > 0 ? msg.descriptions : [msg.description];
     const first = descs[0];
     if (!first) return;
-    if (nativePcs[0] && nativeRtcSessionId === msg.sessionId && nativePcs[0].remoteDescription && nativePcs[0].remoteDescription.type === first.type) {
+    addDiagLog("RTC", `rx ${first.type} sid=${String(msg.sessionId).slice(0, 8)} restart=${Boolean(msg.iceRestart)}`);
+    if (!msg.iceRestart && nativePcs[0] && nativeRtcSessionId === msg.sessionId && nativePcs[0].remoteDescription && nativePcs[0].remoteDescription.type === first.type) {
       return;
     }
     const polite = myId > remoteId;
     if (first.type === "offer") {
+      if (msg.iceRestart && nativePcs.length === descs.length && nativeRtcSessionId === msg.sessionId) {
+        try {
+          const answers = await Promise.all(nativePcs.map(async (pc, idx) => {
+            await pc.setRemoteDescription(descs[idx]);
+            await drainPendingCandidatesForLane(pc, pendingRemoteCandidates[idx]);
+            const answer = await pc.createAnswer();
+            if (nativePcs[idx] !== pc) return null;
+            await pc.setLocalDescription(answer);
+            return pc.localDescription?.toJSON ? pc.localDescription.toJSON() : { type: pc.localDescription.type, sdp: pc.localDescription.sdp };
+          }));
+          if (nativeRtcSessionId !== msg.sessionId || answers.some((a) => !a)) return;
+          await sendControlMessage({
+            type: "rtc-sdp",
+            sessionId: msg.sessionId,
+            iceRestart: true,
+            description: answers[0],
+            descriptions: answers
+          }, false);
+        } catch {}
+        return;
+      }
       const collision = nativePcs.length > 0 && (nativeMakingOffer || nativePcs.some((p) => p.signalingState !== "stable"));
-      nativeIgnoreOffer = !polite && collision && nativeRtcSessionId !== msg.sessionId;
-      if (nativeIgnoreOffer) return;
+      if (nativeAcceptNextOffer) {
+        nativeAcceptNextOffer = false;
+        nativeIgnoreOffer = false;
+      } else {
+        nativeIgnoreOffer = !polite && collision && nativeRtcSessionId !== msg.sessionId;
+        if (nativeIgnoreOffer) return;
+      }
       const pcs = ensureNativePcs(remoteId, msg.sessionId, false, descs.length);
       if (pcs.length === 0) return;
       try {
@@ -3989,8 +5364,12 @@ function attachWebRtcConn(conn) {
 
 function handleWebRtcDrop(laneKey, conn) {
   if (p2pLanes.get(laneKey) !== conn) return;
+  addDiagLog("P2P", `drop lane=${laneKey} relay=${isRelayReady} mqtt=${hasAnyMqttReady()}`);
   p2pLanes.delete(laneKey);
   isDirectP2P = hasOpenP2P();
+  if (!isDirectP2P) {
+    cleanupNativePc();
+  }
   for (const tx of outgoingTransfers.values()) {
     if (tx.onP2PLaneDropped) tx.onP2PLaneDropped();
   }
@@ -3998,11 +5377,12 @@ function handleWebRtcDrop(laneKey, conn) {
 
   if (isRelayReady && hasAnyMqttReady()) {
     updateTransferStatus();
-    lastPeerSeenAt = Math.min(lastPeerSeenAt, nowMs() - (PEER_DEAD_AFTER_MS - 4000));
+    lastPeerSeenAt = Math.min(lastPeerSeenAt, nowMs() - (PEER_DEAD_AFTER_MS - 5000));
     lastPingSentAt = nowMs();
     sendControlMessage({ type: "ping", ts: Math.floor(nowMs()) }, false).catch(() => {});
     scheduleSilentP2PRetry();
   } else {
+    if (!isOfflineQrMode) ensureSignalingBrokerConnected();
     startAutoReconnect(false);
   }
 }
@@ -4018,6 +5398,7 @@ function scheduleSilentP2PRetry() {
   clearSilentP2PRetry();
   silentP2PRetryTimer = setTimeout(() => {
     if (!pairedPeerId || hasOpenP2P()) return;
+    if (outgoingTransfers.size > 0 || incomingTransfers.size > 0) return;
     if (HAS_NATIVE_RTC && isRelayReady && hasAnyMqttReady()) {
       startNativeWebRtc(pairedPeerId, true);
     } else if (peerReady && peerUnavailableCount < 2) {
@@ -4067,8 +5448,26 @@ function connectToPeer(rawTargetId) {
   setConnStatus(`${targetId} に接続しています`);
   updateReadyIndicator();
 
+  ensureSignalingBrokerConnected();
   if (hasAnyMqttReady()) sendMqttOffer("hello", targetId, currentAttemptId);
   if (peerReady) firePeerConnect(targetId);
+
+  const rotatePrimaryForHello = () => {
+    const pool = ACTIVE_MQTT_BROKERS.length > 0 ? ACTIVE_MQTT_BROKERS : MQTT_BROKERS;
+    const s0 = brokerSlots[0];
+    if (!s0 || pool.length <= 1) {
+      sendMqttOffer("hello", targetId, currentAttemptId || issueAttemptId());
+      return;
+    }
+    const oldClient = s0.client;
+    s0.client = null;
+    s0.ready = false;
+    s0.dropStreak = 0;
+    if (oldClient) { try { oldClient.end(true); } catch {} }
+    s0.brokerIdx = (s0.brokerIdx + 1) % pool.length;
+    addDiagLog("MQTT", `sig-sweep -> b${s0.brokerIdx}`);
+    startBrokerSlot(s0);
+  };
 
   retryHelloTimers.push(
     setTimeout(() => {
@@ -4076,13 +5475,19 @@ function connectToPeer(rawTargetId) {
       if (expectId === targetId && !isRelayReady && connState !== "idle") {
         sendMqttOffer("hello", targetId, currentAttemptId || issueAttemptId());
       }
-    }, 2500),
+    }, 1200),
     setTimeout(() => {
       const expectId = connectingTargetId || pairedPeerId;
       if (expectId === targetId && !isRelayReady && connState !== "idle") {
-        sendMqttOffer("hello", targetId, currentAttemptId || issueAttemptId());
+        rotatePrimaryForHello();
       }
-    }, 6000)
+    }, 3200),
+    setTimeout(() => {
+      const expectId = connectingTargetId || pairedPeerId;
+      if (expectId === targetId && !isRelayReady && connState !== "idle") {
+        rotatePrimaryForHello();
+      }
+    }, 6500)
   );
 
   connectTimeoutTimer = setTimeout(() => {
@@ -4186,19 +5591,24 @@ function enterConnectedState(remoteId, mode, fromLocalInitiator = false) {
   connState = "connected";
   reconnectAttempt = 0;
 
-  if (mode === "p2p" && !isRelayReady && hasAnyMqttReady() && (wasConnectingTarget || fromLocalInitiator || currentAttemptId)) {
+  if (mode === "p2p" && !isRelayReady && !hasOpenP2P() && hasAnyMqttReady() && (wasConnectingTarget || fromLocalInitiator || currentAttemptId)) {
     sendMqttOffer("hello", remoteId, currentAttemptId || issueAttemptId());
   }
   if (mode === "relay" && HAS_NATIVE_RTC && !hasOpenP2P()) {
     if (myId < remoteId) {
-      const delay = fromLocalInitiator ? 10 : 900;
+      const delay = fromLocalInitiator ? 20 : 420;
       setTimeout(() => {
         if (pairedPeerId === remoteId && isRelayReady && !hasOpenP2P() && !nativePc) {
           startNativeWebRtc(remoteId, true);
         }
       }, delay);
-    } else if (fromLocalInitiator) {
+    } else {
       sendControlMessage({ type: "rtc-ready" }, false).catch(() => {});
+      setTimeout(() => {
+        if (pairedPeerId === remoteId && isRelayReady && !hasOpenP2P() && !nativePc) {
+          sendControlMessage({ type: "rtc-ready" }, false).catch(() => {});
+        }
+      }, 300);
     }
   }
 
@@ -4224,6 +5634,7 @@ function enterConnectedState(remoteId, mode, fromLocalInitiator = false) {
 
   startLivenessMonitor();
   updateTransferStatus();
+  scheduleRelayBurstWarmup();
   updateReadyIndicator();
 
   while (connectedWaiters.length > 0) {
@@ -4292,6 +5703,8 @@ function updateTransferStatus() {
 
 function resetToConnectPanel(statusMsg = "") {
   clearConnectionTimers();
+  clearMqttDropGraceTimer();
+  deactivateRelayBurstSlots("reset");
   clearSilentP2PRetry();
   clearNativeOfferRetry();
   earlyIceBySession.clear();
@@ -4314,6 +5727,7 @@ function resetToConnectPanel(statusMsg = "") {
   const lanHint = document.getElementById("lanHint");
   if (lanHint) lanHint.classList.add("hidden");
   sharedAesKey = null;
+  baseEcdhSasCode = "";
   renderSasCode('');
   broadcastAesKeyToWorkers(null);
 
@@ -4343,6 +5757,7 @@ function resetToConnectPanel(statusMsg = "") {
   txSlotMap.clear();
   earlyRelayChunks.length = 0;
   earlyP2PChunks.length = 0;
+  ensureSignalingBrokerConnected();
   legacyRecvId = null;
 
   while (connectedWaiters.length > 0) {
@@ -4799,6 +6214,7 @@ async function sendControlMessage(obj, preferP2P = true) {
         t === "lan-probe" ||
         t === "peer-caps" ||
         t === "rtc-reverse-req" ||
+        t === "relay-burst" ||
         (obj && obj.redundancy)
       ) {
         await publishOnAllReadyBrokers(relayOutTopic, pkt, { qos: 1 });
@@ -4823,7 +6239,7 @@ function pickLowestBufferedP2PLane() {
   return best;
 }
 
-function waitForAnyP2PLaneLow() {
+function waitForAnyP2PLaneLow(neededBytes = 0) {
   const lanes = getOpenP2PLanes();
   if (lanes.length === 0) return Promise.resolve();
   return new Promise((resolve) => {
@@ -4836,16 +6252,16 @@ function waitForAnyP2PLaneLow() {
       for (const fn of cleanups) fn();
       resolve();
     };
-    const timer = setTimeout(finish, 40);
+    const timer = setTimeout(finish, 16);
     for (const conn of lanes) {
-      if (canSendP2PDataOnLane(conn)) {
+      if (canSendP2PDataOnLane(conn, neededBytes)) {
         finish();
         return;
       }
       const dc = conn.dataChannel;
       if (dc && typeof dc.addEventListener === "function") {
         const onLow = () => {
-          if (canSendP2PDataOnLane(conn)) finish();
+          if (canSendP2PDataOnLane(conn, neededBytes)) finish();
         };
         dc.addEventListener("bufferedamountlow", onLow);
         cleanups.push(() => dc.removeEventListener && dc.removeEventListener("bufferedamountlow", onLow));
@@ -4855,8 +6271,9 @@ function waitForAnyP2PLaneLow() {
 }
 
 function sendFiles(files, onAfterDone) {
-  if (!pairedPeerId) return;
+  if (!pairedPeerId) { addDiagLog("TX", "blocked: no pairedPeerId"); return; }
   const fileArray = Array.from(files);
+  addDiagLog("TX", `queue ${fileArray.length} file(s): ${fileArray.map((f) => `${f.name}(${f.size}B)`).join(", ")}`);
   activeSendBatches += 1;
   if (fileArray.length > 0) {
     document.getElementById("sendProgressBox").style.display = "block";
@@ -4867,6 +6284,7 @@ function sendFiles(files, onAfterDone) {
       await processSendQueue(fileArray);
     })
     .catch((err) => {
+      addDiagLog("TX-ERR", (err && err.message) ? err.message : String(err));
       console.error(err);
       const progressBox = document.getElementById("sendProgressBox");
       progressBox.style.display = "block";
@@ -4887,8 +6305,17 @@ function xorInto(dst, src) {
   if (((dst.byteOffset | src.byteOffset) & 3) === 0 && n >= 4) {
     const d32 = new Uint32Array(dst.buffer, dst.byteOffset, n >>> 2);
     const s32 = new Uint32Array(src.buffer, src.byteOffset, n >>> 2);
-    for (let k = 0; k < s32.length; k++) d32[k] ^= s32[k];
-    i = s32.length << 2;
+    const len = s32.length;
+    const unrollEnd = len & ~3;
+    let k = 0;
+    for (; k < unrollEnd; k += 4) {
+      d32[k] ^= s32[k];
+      d32[k + 1] ^= s32[k + 1];
+      d32[k + 2] ^= s32[k + 2];
+      d32[k + 3] ^= s32[k + 3];
+    }
+    for (; k < len; k++) d32[k] ^= s32[k];
+    i = len << 2;
   }
   for (; i < n; i++) dst[i] ^= src[i];
 }
@@ -4897,6 +6324,11 @@ async function processSendQueue(rawFiles) {
   const progressBox = document.getElementById("sendProgressBox");
   progressBox.style.display = "block";
   await ensureConnected(10000);
+
+  // SRPT multi-file scheduling: send smaller files first so photos/docs complete immediately while large files stream
+  if (rawFiles.length > 1) {
+    rawFiles = rawFiles.slice().sort((a, b) => (a.size || 0) - (b.size || 0));
+  }
 
   // Small/medium batch multiplexing: cap concurrency by device profile to prevent mobile OOM
   if (rawFiles.length > 1 && rawFiles.every((f) => f.size <= 1024 * 1024)) {
@@ -4972,7 +6404,8 @@ function getNegotiatedP2PChunkSize() {
     if (minMaxMsg >= 262144) target = 224 * 1024;
     else if (minMaxMsg >= 131072) target = 128 * 1024;
     else if (minMaxMsg >= 65536) target = 64 * 1024;
-    return Math.min(target, P2P_MAX_CHUNK_CAP);
+    const safeMax = Math.max(16384, Math.floor(minMaxMsg) - HEADER_LEN - 64);
+    return Math.min(target, P2P_MAX_CHUNK_CAP, safeMax);
   }
   return Math.min(64 * 1024, P2P_MAX_CHUNK_CAP);
 }
@@ -4983,11 +6416,22 @@ function getMqttBufferedAmount(slot) {
 }
 
 function getEffectiveSlotCwnd(slot) {
-  return Math.max(6, Math.min(slot.cwnd, slot.inflightLong, slot.inflightShort));
+  const cap = isCustomBroker ? 48 : PUBLIC_RELAY_MAX_CWND;
+  const minCwnd = 4;
+  return Math.max(minCwnd, Math.min(cap, slot.cwnd, slot.inflightLong, slot.inflightShort));
+}
+
+function isSlotPeerUsable(s, now = nowMs()) {
+  if (s.id === 0) return true;
+  if (peerBurstReadySlots.get(s.id) === s.brokerIdx) return true;
+  if (s.lastRxAt > 0) return true;
+  if (s.connectedAt > 0 && (now - s.connectedAt) >= 1200) return true;
+  return false;
 }
 
 function pickEcfBrokerSlot(excludeSlotId = -1, bypassCwnd = false) {
-  const ready = getReadyBrokers();
+  const nowCheck = nowMs();
+  const ready = getReadyBrokers().filter((s) => isSlotPeerUsable(s, nowCheck));
   let fastestRtt = Infinity;
   for (const s of ready) {
     if (s.ewmaRtt < fastestRtt) fastestRtt = s.ewmaRtt;
@@ -5002,6 +6446,7 @@ function pickEcfBrokerSlot(excludeSlotId = -1, bypassCwnd = false) {
     if (slot.id === excludeSlotId) continue;
     const effCwnd = getEffectiveSlotCwnd(slot);
     if (!bypassCwnd && slot.inflight >= effCwnd) continue;
+    if (!bypassCwnd && slot.nextSendAt > nowCheck) continue;
     if (getMqttBufferedAmount(slot) >= 256 * 1024) continue;
     const lossPenalty = 1 + (slot.lossStreak * 0.35);
     const score = ((slot.ewmaRtt * 0.5) + (((slot.inflight + 1) * slot.ewmaRtt) / Math.max(1, effCwnd))) * lossPenalty;
@@ -5019,7 +6464,7 @@ function pickEcfBrokerSlot(excludeSlotId = -1, bypassCwnd = false) {
   if (bestFast) return bestFast;
   // Only spill to slow standby brokers if all fast-tier brokers are saturated or degraded
   const fastTierExists = ready.some((s) => s.id !== excludeSlotId && s.ewmaRtt <= fastRttCeiling && s.lossStreak === 0);
-  if (fastTierExists && bestAny && bestAny.ewmaRtt > fastestRtt * 1.85 + 25) {
+  if (fastTierExists && bestAny && bestAny.ewmaRtt > Math.max(1200, fastestRtt * 4)) {
     return null;
   }
   return bestAny;
@@ -5043,10 +6488,22 @@ async function sendFileUnified(file, startedAt, preReader = null) {
   const txSlot = nextTxSlot;
   nextTxSlot = (nextTxSlot % 255) + 1;
   const startedOnP2P = hasOpenP2P();
+  addDiagLog("TX", `start ${file.name} size=${file.size} via=${startedOnP2P ? "P2P" : "RELAY"} relay=${isRelayReady} mqtt=${hasAnyMqttReady()}`);
+  if (!startedOnP2P && p2pOnlyMode) {
+    setConnStatus("P2Pのみモードのため、直接接続が確立するまで送信できません", true);
+    throw new Error("P2P-only mode blocks relay transfer");
+  }
+  if (!startedOnP2P && !isCustomBroker && Number.isFinite(PUBLIC_RELAY_MAX_BYTES) && file.size > PUBLIC_RELAY_MAX_BYTES) {
+    setConnStatus("共有ブローカー経由の送信上限を超えました", true);
+    throw new Error("Public relay size limit exceeded");
+  }
   const chunkSize = startedOnP2P ? getNegotiatedP2PChunkSize() : RELAY_CHUNK_SIZE;
   const totalChunks = file.size === 0 ? 0 : Math.ceil(file.size / chunkSize);
+  addDiagLog("TX", `plan chunkSize=${chunkSize} total=${totalChunks} maxMsg=${nativePc?.sctp?.maxMessageSize || "?"}`);
   const salt = crypto.getRandomValues(new Uint8Array(12));
-  const localSlotInflight = new Int32Array(brokerSlots.length);
+  const localSlotInflight = new Int32Array(MAX_BROKER_SLOTS);
+  let txCompRawBytes = 0, txCompWireBytes = 0, txCompChunks = 0;
+  const txCompCounts = {};
   const retransmitSet = new Set();
 
   const txState = {
@@ -5067,7 +6524,7 @@ async function sendFileUnified(file, startedAt, preReader = null) {
     sentAt: new Float64Array(totalChunks),
     sentSlot: new Int8Array(totalChunks).fill(-1),
     sentPathPn: new Uint32Array(totalChunks),
-    highestAckedPathPn: new Uint32Array(brokerSlots.length),
+    highestAckedPathPn: new Uint32Array(MAX_BROKER_SLOTS),
     txCount: new Uint8Array(totalChunks),
     p2pRetried: new Uint8Array(totalChunks),
     tailCloned: new Uint8Array(totalChunks),
@@ -5158,13 +6615,17 @@ async function sendFileUnified(file, startedAt, preReader = null) {
             const rttDiff = Math.abs(rttSample - slot.ewmaRtt);
             slot.rttVar = slot.rttVar * 0.75 + rttDiff * 0.25;
             slot.ewmaRtt = slot.ewmaRtt * 0.8 + rttSample * 0.2;
-            const forwardCongested = (rttSample > slot.minRtt * 1.65 + 40) && (owdDelta === 0 || owdDelta > 90);
+            const forwardCongested = !isCustomBroker
+              ? ((rttSample > slot.minRtt * 1.65 + 40) && (owdDelta === 0 || owdDelta > PUBLIC_RELAY_LEDBAT_TARGET_MS))
+              : ((rttSample > slot.minRtt * 1.65 + 40) && (owdDelta === 0 || owdDelta > 90));
+            const maxSlotCwnd = isCustomBroker ? slot.inflightLong : PUBLIC_RELAY_MAX_CWND;
+            const minSlotCwnd = 8;
             if (forwardCongested && now - slot.lastCongestionAt > Math.max(120, slot.minRtt)) {
               slot.lastCongestionAt = now;
-              slot.inflightShort = Math.max(8, Math.floor(slot.cwnd * 0.78));
-              slot.cwnd = Math.max(8, Math.min(slot.cwnd, slot.inflightShort));
+              slot.inflightShort = Math.max(minSlotCwnd, Math.floor(slot.cwnd * 0.75));
+              slot.cwnd = Math.max(minSlotCwnd, Math.min(slot.cwnd, slot.inflightShort));
             } else {
-              slot.cwnd = Math.min(slot.inflightLong, slot.cwnd + 1);
+              slot.cwnd = Math.min(maxSlotCwnd, slot.cwnd + 1);
             }
           } else {
             slot.cwnd = Math.min(slot.inflightLong, slot.cwnd + 1);
@@ -5301,6 +6762,10 @@ async function sendFileUnified(file, startedAt, preReader = null) {
     };
     txState.fileStartMsg = fileStartMsg;
     let sentFileStartOnP2P = startedOnP2P;
+    if (!startedOnP2P && file.size >= 128 * 1024) {
+      activateRelayBurstSlots("tx");
+      sendControlMessage({ type: "relay-burst" }, false).catch(() => {});
+    }
     const fileStartPromise = sendControlMessage(fileStartMsg, startedOnP2P);
     if (startedOnP2P && isRelayReady && hasAnyMqttReady()) {
       sendControlMessage(fileStartMsg, false).catch(() => {});
@@ -5321,8 +6786,6 @@ async function sendFileUnified(file, startedAt, preReader = null) {
       const fecSent = new Uint8Array(fecGroups);
       let p2pCursor = 0;
       let lz4FailStreak = 0;
-      let filePrecompressed = false;
-      let magicChecked = false;
       const netCompHint = getNetworkCompressionHint();
       let relayEmaMbps = netCompHint === "deflate" ? 2 : 0;
       let lastRateCheckAt = nowMs();
@@ -5424,10 +6887,10 @@ async function sendFileUnified(file, startedAt, preReader = null) {
           while (retransmitSet.size > 0 || p2pCursor <= txState.grantSeq) {
             let lane = pickLowestBufferedP2PLane();
             let waitTries = 0;
-            while (!canSendP2PDataOnLane(lane, neededLaneBytes) && waitTries < 3) {
+            while (!canSendP2PDataOnLane(lane, neededLaneBytes) && waitTries < 8) {
               if (!hasOpenP2P()) break;
               waitTries += 1;
-              await waitForAnyP2PLaneLow();
+              await waitForAnyP2PLaneLow(neededLaneBytes);
               lane = pickLowestBufferedP2PLane();
             }
             if (!canSendP2PDataOnLane(lane, neededLaneBytes)) break;
@@ -5460,11 +6923,7 @@ async function sendFileUnified(file, startedAt, preReader = null) {
                 txState.lastProgressAt = Math.min(afterRead, txState.lastProgressAt + readSpent);
               }
             }
-            if (!magicChecked && seqToSend === 0) {
-              magicChecked = true;
-              filePrecompressed = isPrecompressedMagic(chunkBytes);
-            }
-            const skipLz4P2P = filePrecompressed || (lz4FailStreak >= 12 && (seqToSend & 15) !== 0);
+            const skipLz4P2P = isLocalLanP2P || (lz4FailStreak >= 4 && (seqToSend & 15) !== 0);
             const { frameType, body } = prepareOutgoingPayload(chunkBytes, true, skipLz4P2P);
             if (!isLocalLanP2P && !skipLz4P2P && chunkBytes.length >= 512) {
               if (frameType === 0x02) lz4FailStreak += 1;
@@ -5499,8 +6958,8 @@ async function sendFileUnified(file, startedAt, preReader = null) {
           if (txState.cumSeq >= totalChunks - 1) break;
         }
 
-        // MPNS Per-Path RACK + OTIAS/BLEST Multipath Relay Pipeline + Homa Grant Window
-        if (!hasOpenP2P() && isRelayReady && hasAnyMqttReady()) {
+        // MPNS Per-Path RACK + Polite Relay Pipeline
+        if (!hasOpenP2P() && !p2pOnlyMode && isRelayReady && hasAnyMqttReady()) {
           const now = nowMs();
 
           // MPNS per-path RACK + per-chunk RTO fast retransmit (prevents cwnd=inflight deadlock on lost SACKs)
@@ -5511,17 +6970,18 @@ async function sendFileUnified(file, startedAt, preReader = null) {
               const age = now - txState.sentAt[s];
               let shouldRequeue = false;
               let timedOut = false;
-              if (sid >= 0 && sid < brokerSlots.length && txState.highestAckedPathPn[sid] > txState.sentPathPn[s] + 2) {
-                const minWait = Math.max(30, brokerSlots[sid].minRtt * 0.35);
+              if (sid >= 0 && sid < brokerSlots.length && txState.highestAckedPathPn[sid] > txState.sentPathPn[s] + 4) {
+                const minWait = Math.max(250, brokerSlots[sid].ewmaRtt * 0.75 + 60);
                 if (age > minWait) shouldRequeue = true;
               }
               const rtoMs = sid >= 0
-                ? Math.max(260, Math.min(1000, brokerSlots[sid].ewmaRtt * 1.6 + Math.max(3 * brokerSlots[sid].rttVar, 25) + 30))
-                : 300;
-              // Cross-path HoL protection: if >= 5 later chunks are already ACKed and this chunk is stuck > 1.6*fastestRtt, clone on faster path
-              if (!shouldRequeue && txState.highestSacked >= s + 5) {
+                ? Math.max(900, Math.min(4000, brokerSlots[sid].ewmaRtt * 2.8 + Math.max(4 * brokerSlots[sid].rttVar, 120) + 180))
+                : 1200;
+              // Cross-path HoL protection: only rescue a chunk stuck past 1.8x its own broker RTT when >= 24 later chunks are ACKed
+              if (!shouldRequeue && txState.highestSacked >= s + 24) {
                 const { fastestRtt: fRtt } = getFastestReadyBroker();
-                const crossWait = Math.max(130, Math.min(350, (Number.isFinite(fRtt) ? fRtt : 100) * 1.8));
+                const ownRtt = (sid >= 0 && sid < brokerSlots.length) ? brokerSlots[sid].ewmaRtt : 300;
+                const crossWait = Math.max(800, Math.min(2500, Math.max((Number.isFinite(fRtt) ? fRtt : 150) * 3.0, ownRtt * 1.8)));
                 if (age > crossWait) shouldRequeue = true;
               }
               if (age > rtoMs) {
@@ -5546,20 +7006,22 @@ async function sendFileUnified(file, startedAt, preReader = null) {
             for (let s = txState.cumSeq + 1; s < totalChunks; s++) {
               if (!txState.acked[s]) unackedTail.push(s);
             }
-            // BitTorrent Endgame Mode: mirror final <= 4 unacked chunks across disjoint paths after half-RTT
-            if (unackedTail.length > 0 && unackedTail.length <= 6 && getReadyBrokers().length > 1) {
+            // BitTorrent Endgame Mode: mirror final <= 4 unacked chunks only after 1.8x fastest RTT (min 450ms)
+            if (unackedTail.length > 0 && unackedTail.length <= 4 && getReadyBrokers().length > 1) {
+              const { fastestRtt: fRttEnd } = getFastestReadyBroker();
+              const endWait = Math.max(450, Math.min(1500, (Number.isFinite(fRttEnd) ? fRttEnd : 150) * 1.8));
               for (const s of unackedTail) {
-                if (!txState.tailCloned[s] && now - txState.sentAt[s] > 25) {
+                if (!txState.tailCloned[s] && now - txState.sentAt[s] > endWait) {
                   txState.tailCloned[s] = 1;
                   retransmitSet.add(s);
                 }
               }
             }
-            // RFC 8985 Tail Loss Probe (TLP): fire 1 proactive probe at PTO = 2.5*SRTT (min 140ms) only on genuine tail stall
+            // RFC 8985 Tail Loss Probe (TLP): fire 1 proactive probe at PTO = 2.5*SRTT (min 500ms) only on genuine tail stall
             if (unackedTail.length > 0 && unackedTail.length <= 4 && !txState.tlpSent) {
               const headUnacked = unackedTail[0];
               const { fastestRtt: fRttTlp } = getFastestReadyBroker();
-              const ptoMs = Math.max(140, Math.min(260, (Number.isFinite(fRttTlp) ? fRttTlp : 80) * 2.5));
+              const ptoMs = Math.max(500, Math.min(1800, (Number.isFinite(fRttTlp) ? fRttTlp : 150) * 2.5));
               if (txState.sentAt[headUnacked] > 0 && (now - txState.sentAt[headUnacked]) > ptoMs) {
                 txState.tlpSent = true;
                 retransmitSet.add(headUnacked);
@@ -5568,8 +7030,8 @@ async function sendFileUnified(file, startedAt, preReader = null) {
             for (const s of unackedTail) {
               const sid = txState.sentSlot[s];
               const tailRto = sid >= 0
-                ? Math.max(220, Math.min(800, brokerSlots[sid].ewmaRtt * 1.45 + Math.max(3 * brokerSlots[sid].rttVar, 25) + 25))
-                : 260;
+                ? Math.max(850, Math.min(3000, brokerSlots[sid].ewmaRtt * 2.4 + Math.max(4 * brokerSlots[sid].rttVar, 100) + 150))
+                : 1100;
               if (txState.sentAt[s] > 0 && now - txState.sentAt[s] > tailRto) {
                 txState.tlpSent = false;
                 releaseChunkSlot(s, true);
@@ -5672,13 +7134,12 @@ async function sendFileUnified(file, startedAt, preReader = null) {
             txState.sentSlot[seqToSend] = slot.id;
             txState.sentPathPn[seqToSend] = pn;
             slot.inflight += 1;
+            const _paceGap = isCustomBroker ? RELAY_MIN_SLOT_GAP_MS : (slot.brokerIdx === 2 ? 20 : 50);
+            slot.nextSendAt = Math.max(nowMs(), slot.nextSendAt) + _paceGap;
             localSlotInflight[slot.id] += 1;
             dispatchedThisTick += 1;
 
-            if (!magicChecked && seqToSend === 0) {
-              magicChecked = true;
-              filePrecompressed = isPrecompressedMagic(chunkBytes);
-            }
+
             if (ts - lastRateCheckAt >= 120) {
               const deltaAck = txState.ackedCount - lastRateAcked;
               const dtSec = Math.max(0.05, (ts - lastRateCheckAt) / 1000);
@@ -5689,7 +7150,7 @@ async function sendFileUnified(file, startedAt, preReader = null) {
               lastRateCheckAt = ts;
               lastRateAcked = txState.ackedCount;
             }
-            const skipCompRelay = filePrecompressed || (lz4FailStreak >= 12 && (seqToSend & 7) !== 0);
+            const skipCompRelay = lz4FailStreak >= 4 && (seqToSend & 7) !== 0;
             const peerSaveData = Boolean(peerCaps && peerCaps.saveData);
             const preferLz4Relay = !peerSaveData && netCompHint !== "deflate" && (preferLz4Adaptive || relayEmaMbps >= 80.0);
             const chunkLen = chunkBytes.length;
@@ -5726,6 +7187,15 @@ async function sendFileUnified(file, startedAt, preReader = null) {
               // Zero-copy off-main-thread Worker compress+AES-GCM encrypt + continuous publish pipeline
               encodeRelayChunkOffloaded(salt, seqToSend, Math.floor(ts), gen, txSlot, slot.id, pn, chunkOwned, skipCompRelay, preferLz4Relay)
                 .then(({ frameType, pkt }) => {
+                  const _wireLen = Math.max(0, pkt.byteLength - HEADER_LEN - 16);
+                  txCompRawBytes += chunkLen;
+                  txCompWireBytes += _wireLen;
+                  txCompChunks += 1;
+                  const _lbl = compFrameLabel(frameType);
+                  txCompCounts[_lbl] = (txCompCounts[_lbl] || 0) + 1;
+                  if (txCompChunks === 16 || txCompChunks % 120 === 0) {
+                    addDiagLog("COMP-TX", `${txCompChunks}ch ${formatCompStats(txCompRawBytes, txCompWireBytes, txCompCounts)}`);
+                  }
                   if (!skipCompRelay && chunkLen >= 512) {
                     if (frameType === 0x02) lz4FailStreak += 1;
                     else lz4FailStreak = 0;
@@ -5743,6 +7213,16 @@ async function sendFileUnified(file, startedAt, preReader = null) {
                         compCostWinStreak = Math.max(0, compCostWinStreak - 1);
                       }
                     }
+                  }
+                  if (txState.acked[seqToSend]) {
+                    if (localSlotInflight[slot.id] > 0) {
+                      localSlotInflight[slot.id] -= 1;
+                      slot.inflight = Math.max(0, slot.inflight - 1);
+                    }
+                    return;
+                  }
+                  if (txState.sentSlot[seqToSend] === slot.id) {
+                    txState.sentAt[seqToSend] = nowMs();
                   }
                   return mqttPublishSlot(slot, relayOutTopic, pkt, { qos: 0 });
                 })
@@ -5818,6 +7298,11 @@ async function sendFileUnified(file, startedAt, preReader = null) {
     } else {
       sendControlMessage({ type: "file-end", transferId }, hasOpenP2P()).catch(() => {});
     }
+    if (txCompChunks > 0) addDiagLog("COMP-TX", `done ${formatCompStats(txCompRawBytes, txCompWireBytes, txCompCounts)}`);
+    const txSec = Math.max(0.001, (nowMs() - startedAt) / 1000);
+    const txMbps = (file.size / 1048576) / txSec;
+    const retxRatio = totalChunks > 0 ? (txCompChunks / totalChunks) : 1;
+    addDiagLog("TX", `done ${file.name} ${txSec.toFixed(2)}s (${txMbps.toFixed(2)}MB/s) sent=${txCompChunks}/${totalChunks} (${retxRatio.toFixed(2)}x)`);
     scheduleSendUi(file.name, file.size, file.size, startedAt);
   } catch (err) {
     sendControlMessage({ type: "file-abort", transferId }, hasOpenP2P()).catch(() => {});
@@ -5832,6 +7317,7 @@ async function sendFileUnified(file, startedAt, preReader = null) {
     outgoingTransfers.delete(transferId);
     if (outgoingBySlot.get(txSlot) === txState) outgoingBySlot.delete(txSlot);
     syncWakeLock();
+    scheduleRelayBurstCooldown();
   }
 }
 
@@ -5879,7 +7365,7 @@ function handleEncryptedRelayPacket(rawPayload) {
     return;
   }
 
-  if (frameType >= 0x02 && frameType <= 0x0c) {
+  if (frameType >= 0x02 && frameType <= 0x0e) {
     if (bytes.length < HEADER_LEN) return;
     const txSlot = bytes[1];
     const transferId = txSlot > 0 ? txSlotMap.get(txSlot) : null;
@@ -5995,7 +7481,7 @@ function applyP2PDataPacket(state, bytes) {
     return;
   }
   const body = bytes.subarray(HEADER_LEN);
-  if (frameType !== 0x03 && frameType !== 0x07 && frameType !== 0x08 && frameType !== 0x09 && frameType !== 0x0a && frameType !== 0x0b) {
+  if (frameType !== 0x03 && frameType !== 0x07 && frameType !== 0x08 && frameType !== 0x09 && frameType !== 0x0a && frameType !== 0x0b && frameType !== 0x0d && frameType !== 0x0e) {
     decodeBodySyncOrAsync(state, frameType, seq, sentMs32, body, "p2p");
   } else {
     state.pendingDecodes += 1;
@@ -6044,7 +7530,7 @@ function handleP2PRawPacket(bytes) {
     return;
   }
 
-  if ((frameType >= 0x02 && frameType <= 0x05) || (frameType >= 0x07 && frameType <= 0x0b)) {
+  if ((frameType >= 0x02 && frameType <= 0x05) || (frameType >= 0x07 && frameType <= 0x0b) || frameType === 0x0d || frameType === 0x0e) {
     if (bytes.length < HEADER_LEN) return;
     const txSlot = bytes[1];
     const transferId = txSlot > 0 ? txSlotMap.get(txSlot) : null;
@@ -6072,6 +7558,20 @@ function decodeBodySyncOrAsync(state, frameType, seq, sentMs32, body, transport)
     return;
   }
   if (seq >= state.totalChunks) return;
+  if (!state.compCounts) { state.compCounts = {}; state.compWireBytes = 0; state.compRawBytes = 0; state.compChunks = 0; }
+  if (!state.chunks[seq] && !(state.bitmap[seq >>> 3] & (1 << (seq & 7)))) {
+    const _rxLbl = compFrameLabel(frameType);
+    state.compCounts[_rxLbl] = (state.compCounts[_rxLbl] || 0) + 1;
+    state.compWireBytes += body.byteLength;
+    const _estRaw = seq === state.totalChunks - 1
+      ? Math.max(0, state.meta.size - seq * (state.meta.chunkSize || RELAY_CHUNK_SIZE))
+      : (state.meta.chunkSize || RELAY_CHUNK_SIZE);
+    state.compRawBytes += _estRaw;
+    state.compChunks += 1;
+    if (state.compChunks === 16 || state.compChunks % 120 === 0) {
+      addDiagLog("COMP-RX", `${state.compChunks}ch ${formatCompStats(state.compRawBytes, state.compWireBytes, state.compCounts)}`);
+    }
+  }
   let chunk;
   if (frameType === 0x02) {
     chunk = body;
@@ -6105,6 +7605,12 @@ function decodeBodySyncOrAsync(state, frameType, seq, sentMs32, body, transport)
   } else if (frameType === 0x0b) {
     return runStreamTransform(body, DecompressionStream, "deflate")
       .then((c) => handleDecodedChunk(state, seq, sentMs32, shuffle4Inverse(c), transport));
+  } else if (frameType === 0x0d) {
+    return runStreamTransform(body, DecompressionStream, "deflate")
+      .then((c) => handleDecodedChunk(state, seq, sentMs32, shuffle4DeltaInverse(c), transport));
+  } else if (frameType === 0x0e) {
+    return runStreamTransform(body, DecompressionStream, "deflate")
+      .then((c) => handleDecodedChunk(state, seq, sentMs32, stereoDelta2ShuffleInverse(c), transport));
   } else {
     return;
   }
@@ -6271,6 +7777,7 @@ function emitCompletedSack(transferId, totalChunks, transport) {
 function finalizeIncomingTransfer(state) {
   if (!state || state.finalized) return;
   state.finalized = true;
+  if (state.compChunks > 0) addDiagLog("COMP-RX", `done ${formatCompStats(state.compRawBytes, state.compWireBytes, state.compCounts)}`);
   if (state.ackDelayTimer) { clearTimeout(state.ackDelayTimer); state.ackDelayTimer = null; }
   completedTransfers.set(state.meta.transferId, state.totalChunks);
   if (completedTransfers.size > 32) {
@@ -6326,15 +7833,34 @@ function finalizeIncomingTransfer(state) {
   scheduleRecvUi(state.meta.name, state.meta.size, state.meta.size, state.startedAt);
   setTimeout(() => { document.getElementById("recvProgressBox").style.display = "none"; }, 1400);
   syncWakeLock();
+  scheduleRelayBurstCooldown();
 }
 
 async function handleControlJson(msg, transport) {
   markPeerAlive();
   if (msg.type === "ping") {
-    sendControlMessage({ type: "pong", ts: msg.ts || 0 }, transport === "p2p").catch(() => {});
+    sendControlMessage({ type: "pong", ts: msg.ts || 0, verifyP2P: Boolean(msg.verifyP2P) }, transport === "p2p").catch(() => {});
     return;
   }
   if (msg.type === "pong") {
+    if (transport === "p2p" && hasOpenP2P() && !p2pVerified) {
+      p2pVerified = true;
+      addDiagLog("P2P", `verified pong rtt=${msg.ts ? Math.max(0, Math.round(nowMs() - msg.ts)) : "?"}ms`);
+      clearP2PVerifyRetryTimer();
+      scheduleBrokerTeardownAfterP2P(250);
+    }
+    return;
+  }
+  if (msg.type === "bye") {
+    if (!msg.from || msg.from === pairedPeerId || msg.from === connectingTargetId) {
+      resetToConnectPanel("相手が接続を終了しました");
+    }
+    return;
+  }
+  if (msg.type === "rtc-ice-restart-req") {
+    if (HAS_NATIVE_RTC && pairedPeerId && nativePc && nativeRtcSessionId === msg.sessionId) {
+      attemptNativeIceRestart(nativePc, pairedPeerId, msg.sessionId);
+    }
     return;
   }
   if (msg.type === "peer-caps") {
@@ -6353,7 +7879,10 @@ async function handleControlJson(msg, transport) {
     return;
   }
   if (msg.type === "rtc-reverse-req") {
-    if (HAS_NATIVE_RTC && pairedPeerId && !hasOpenP2P()) {
+    const now = nowMs();
+    if (HAS_NATIVE_RTC && pairedPeerId && !hasOpenP2P() && (now - lastReverseOfferAt) > 1500) {
+      lastReverseOfferAt = now;
+      addDiagLog("RTC", "rx rtc-reverse-req -> starting offer");
       startNativeWebRtc(pairedPeerId, true, true);
     }
     return;
@@ -6362,6 +7891,25 @@ async function handleControlJson(msg, transport) {
     if (HAS_NATIVE_RTC && pairedPeerId && !hasOpenP2P() && myId < pairedPeerId) {
       if (!nativePc) {
         startNativeWebRtc(pairedPeerId, true);
+      } else if (nativePc.signalingState === "have-local-offer" && nativePc.localDescription && nativeRtcSessionId) {
+        const descs = nativePcs
+          .map((p) => p && p.localDescription ? (p.localDescription.toJSON ? p.localDescription.toJSON() : { type: p.localDescription.type, sdp: p.localDescription.sdp }) : null)
+          .filter(Boolean);
+        if (descs.length > 0) {
+          sendControlMessage({
+            type: "rtc-sdp",
+            sessionId: nativeRtcSessionId,
+            description: descs[0],
+            descriptions: descs
+          }, false).catch(() => {});
+          if (sentLocalIceCandidates.length > 0) {
+            sendControlMessage({
+              type: "rtc-ice-batch",
+              sessionId: nativeRtcSessionId,
+              candidates: sentLocalIceCandidates.slice()
+            }, false).catch(() => {});
+          }
+        }
       }
     }
     return;
@@ -6372,6 +7920,7 @@ async function handleControlJson(msg, transport) {
   }
 
   if (msg.type === "sack" || msg.type === "chunk-ack") {
+    if (msg.complete || (msg.cumSeq % 16 === 0)) addDiagLog("SACK", `rx via=${transport} cum=${msg.cumSeq} done=${Boolean(msg.complete)}`);
     const tx = outgoingTransfers.get(msg.transferId);
     if (tx && typeof tx.onSack === "function") {
       tx.onSack(msg);
@@ -6390,8 +7939,28 @@ async function handleControlJson(msg, transport) {
     return;
   }
 
+  if (msg.type === "relay-burst") {
+    if (!hasOpenP2P()) activateRelayBurstSlots("peer");
+    return;
+  }
+
+  if (msg.type === "relay-slot-ready") {
+    if (typeof msg.slotId === "number" && msg.slotId > 0) {
+      peerBurstReadySlots.set(msg.slotId, msg.brokerIdx);
+      addDiagLog("MQTT", `peer-burst-ready s${msg.slotId}/b${msg.brokerIdx} (${peerBurstReadySlots.size})`);
+      for (const tx of outgoingTransfers.values()) {
+        if (tx.wake) { const fn = tx.wake; tx.wake = null; fn(); }
+      }
+    }
+    return;
+  }
+
   if (msg.type === "file-start") {
     if (incomingTransfers.has(msg.transferId) || completedTransfers.has(msg.transferId)) return;
+    addDiagLog("RX", `file-start ${msg.name} (${msg.size}B) via=${transport}`);
+    if (transport === "relay" && !hasOpenP2P()) {
+      activateRelayBurstSlots("rx");
+    }
     const totalChunks = typeof msg.totalChunks === "number"
       ? msg.totalChunks
       : (msg.size === 0 ? 0 : Math.ceil(msg.size / (msg.chunkSize || RELAY_CHUNK_SIZE)));
@@ -6827,8 +8396,11 @@ function setupUIEvents() {
   });
 
   disconnectBtn.addEventListener("click", () => {
+    if (pairedPeerId && hasOpenP2P()) {
+      sendControlMessage({ type: "bye", from: myId }, true).catch(() => {});
+    }
     if (pairedPeerId && hasAnyMqttReady()) {
-      publishOnBestBroker(`lanp2p-v2/inbox/${pairedPeerId}`, JSON.stringify({ kind: "bye", from: myId }), { qos: 1 }).catch(() => {});
+      deriveInboxTopic(pairedPeerId, 0).then((t) => publishOnBestBroker(t, JSON.stringify({ kind: "bye", from: myId }), { qos: 0 })).catch(() => {});
     }
     resetToConnectPanel("切断しました");
   });
@@ -6875,6 +8447,162 @@ function setupUIEvents() {
       sendFiles(e.dataTransfer.files);
     }
   });
+
+  // === Settings Dialog & Offline QR UI Wiring ===
+  const settingsDialog = document.getElementById("settingsDialog");
+  const openSettingsBtn = document.getElementById("openSettingsBtn");
+  const closeSettingsBtn = document.getElementById("closeSettingsBtn");
+  const customBrokerInput = document.getElementById("customBrokerInput");
+  const saveBrokerBtn = document.getElementById("saveBrokerBtn");
+  const clearBrokerBtn = document.getElementById("clearBrokerBtn");
+  const p2pOnlyToggle = document.getElementById("p2pOnlyToggle");
+  const offlineCreateOfferBtn = document.getElementById("offlineCreateOfferBtn");
+  const offlineCopyTokenBtn = document.getElementById("offlineCopyTokenBtn");
+  const offlineTokenOut = document.getElementById("offlineTokenOut");
+  const offlineTokenIn = document.getElementById("offlineTokenIn");
+  const offlineApplyTokenBtn = document.getElementById("offlineApplyTokenBtn");
+  const offlineQrBox = document.getElementById("offlineQrBox");
+  const offlineQrStatus = document.getElementById("offlineQrStatus");
+
+  const renderOfflineToken = (token, statusMsg) => {
+    if (offlineTokenOut) {
+      offlineTokenOut.value = token;
+      offlineTokenOut.classList.remove("hidden");
+    }
+    if (offlineCopyTokenBtn) offlineCopyTokenBtn.classList.remove("hidden");
+    if (offlineQrBox) {
+      offlineQrBox.innerHTML = "";
+      if (typeof QRCode === "function" && token) {
+        new QRCode(offlineQrBox, { text: token, width: 168, height: 168, colorDark: "#000000", colorLight: "#ffffff" });
+      }
+    }
+    if (offlineQrStatus) offlineQrStatus.textContent = statusMsg || "";
+  };
+
+  if (customBrokerInput) customBrokerInput.value = customBrokerUrl || "";
+  if (p2pOnlyToggle) p2pOnlyToggle.checked = Boolean(p2pOnlyMode);
+
+  if (openSettingsBtn && settingsDialog) {
+    openSettingsBtn.addEventListener("click", () => {
+      if (customBrokerInput) customBrokerInput.value = customBrokerUrl || "";
+      if (p2pOnlyToggle) p2pOnlyToggle.checked = Boolean(p2pOnlyMode);
+      renderDiagLogPanel();
+      if (typeof settingsDialog.showModal === "function") settingsDialog.showModal();
+      else settingsDialog.setAttribute("open", "");
+    });
+  }
+  const copyDiagLogBtn = document.getElementById("copyDiagLogBtn");
+  const clearDiagLogBtn = document.getElementById("clearDiagLogBtn");
+  const diagCopyNote = document.getElementById("diagCopyNote");
+  if (copyDiagLogBtn) {
+    copyDiagLogBtn.addEventListener("click", async () => {
+      const text = getDiagSummaryText() + "\n---\n" + DIAG_LOGS.join("\n");
+      try {
+        await navigator.clipboard.writeText(text);
+        if (diagCopyNote) diagCopyNote.textContent = "コピーしました";
+      } catch {
+        const ok = legacyCopy(text);
+        if (diagCopyNote) diagCopyNote.textContent = ok ? "コピーしました" : "コピー失敗";
+      }
+      setTimeout(() => { if (diagCopyNote) diagCopyNote.textContent = ""; }, 2000);
+    });
+  }
+  if (clearDiagLogBtn) {
+    clearDiagLogBtn.addEventListener("click", () => {
+      DIAG_LOGS.length = 0;
+      renderDiagLogPanel();
+    });
+  }
+  if (closeSettingsBtn && settingsDialog) {
+    closeSettingsBtn.addEventListener("click", () => {
+      if (typeof settingsDialog.close === "function") settingsDialog.close();
+      else settingsDialog.removeAttribute("open");
+    });
+    settingsDialog.addEventListener("click", (e) => {
+      if (e.target === settingsDialog && typeof settingsDialog.close === "function") {
+        settingsDialog.close();
+      }
+    });
+  }
+  if (saveBrokerBtn && customBrokerInput) {
+    saveBrokerBtn.addEventListener("click", () => {
+      const clean = sanitizeBrokerUrl(customBrokerInput.value);
+      if (customBrokerInput.value.trim() && !clean) {
+        if (offlineQrStatus) offlineQrStatus.textContent = "wss:// (またはローカル ws://) の有効なURLを入力してください";
+        return;
+      }
+      customBrokerUrl = clean;
+      isCustomBroker = Boolean(clean);
+      ACTIVE_MQTT_BROKERS = isCustomBroker ? [customBrokerUrl] : MQTT_BROKERS.slice();
+      try {
+        if (clean) localStorage.setItem("airshare_custom_broker", clean);
+        else localStorage.removeItem("airshare_custom_broker");
+      } catch {}
+      renderMyCode(myId);
+      disconnectAllBrokers("broker-changed");
+      brokerSlots[0].brokerIdx = 0;
+      ensureSignalingBrokerConnected();
+      if (settingsDialog && typeof settingsDialog.close === "function") settingsDialog.close();
+    });
+  }
+  if (clearBrokerBtn && customBrokerInput) {
+    clearBrokerBtn.addEventListener("click", () => {
+      customBrokerInput.value = "";
+      customBrokerUrl = "";
+      isCustomBroker = false;
+      ACTIVE_MQTT_BROKERS = MQTT_BROKERS.slice();
+      try { localStorage.removeItem("airshare_custom_broker"); } catch {}
+      renderMyCode(myId);
+      disconnectAllBrokers("broker-changed");
+      brokerSlots[0].brokerIdx = 0;
+      ensureSignalingBrokerConnected();
+    });
+  }
+  if (p2pOnlyToggle) {
+    p2pOnlyToggle.addEventListener("change", () => {
+      p2pOnlyMode = Boolean(p2pOnlyToggle.checked);
+      try { localStorage.setItem("airshare_p2p_only", p2pOnlyMode ? "1" : "0"); } catch {}
+    });
+  }
+  if (offlineCreateOfferBtn) {
+    offlineCreateOfferBtn.addEventListener("click", async () => {
+      try {
+        if (offlineQrStatus) offlineQrStatus.textContent = "オファーを生成中";
+        const tok = await createOfflineOfferToken();
+        renderOfflineToken(tok, "このQRまたはコードを相手端末へ渡し、返ってきた応答コードを下に貼り付けてください");
+      } catch (err) {
+        if (offlineQrStatus) offlineQrStatus.textContent = `生成失敗: ${err.message || err}`;
+      }
+    });
+  }
+  if (offlineCopyTokenBtn && offlineTokenOut) {
+    offlineCopyTokenBtn.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(offlineTokenOut.value);
+        if (offlineQrStatus) offlineQrStatus.textContent = "オフラインコードをコピーしました";
+      } catch {}
+    });
+  }
+  if (offlineApplyTokenBtn && offlineTokenIn) {
+    offlineApplyTokenBtn.addEventListener("click", async () => {
+      const raw = offlineTokenIn.value.trim();
+      if (!raw) return;
+      try {
+        const parsed = decodeAs1SdpToken(raw);
+        if (parsed.type === "offer") {
+          if (offlineQrStatus) offlineQrStatus.textContent = "応答コードを生成中";
+          const ansTok = await acceptOfflineOfferToken(raw);
+          renderOfflineToken(ansTok, "この応答コードを最初の端末へ渡すとP2P接続が開きます");
+        } else {
+          await completeOfflineAnswerToken(raw);
+          if (offlineQrStatus) offlineQrStatus.textContent = "接続を確立しています";
+          if (settingsDialog && typeof settingsDialog.close === "function") settingsDialog.close();
+        }
+      } catch (err) {
+        if (offlineQrStatus) offlineQrStatus.textContent = `コード読込エラー: ${err.message || err}`;
+      }
+    });
+  }
 }
 </script>
 </body>
